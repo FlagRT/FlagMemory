@@ -11,9 +11,9 @@
 | `flagmemory/tiering/offload/` | 框架绑定的四套 KV→Host 卸载适配器；尚未成为池的业务消费方 |
 | `flagmemory/profiling/probes/` | 随包分发的脚本集，按各目录说明调用，不作为稳定模块 API |
 | `flagmemory/interfaces/` | 类型存根及接口文档；语言面已定稿（ADR-0015，2026-11-05）：类型存根 + 接口文档，C 头触发式 |
-| `docs/design/` | 池与分层存储设计；通用分层管理器和原生优化尚未实现 |
+| `docs/design/` | 池与分层存储设计；通用分层管理器已实现（`flagmemory/tiering/manager.py`，含 promote、evict、classify_placement 及水位、审计查询），原生流有序优化三家取证齐备、立项评估中 |
 
-池本体不导入推理框架；底座由外部注入，芯片差异经能力层处理。当前原生流有序标记为假；首次芯片验证只针对显式张量级自管路径。SDK 头文件/符号调查不等于运行验证。池没有换出回调，允许分层换出的回收请求明确抛 `NotWired`。
+池本体不导入推理框架；底座由外部注入，芯片差异经能力层处理。当前原生流有序标记为假；首次芯片验证只针对显式张量级自管路径。SDK 头文件/符号调查不等于运行验证。池的换出回调在建池时可选登记（`create_pool` 的 `offload_callback`）；未登记时允许分层换出的回收请求明确抛 `NotWired`。
 
 ## 安装与入口
 
@@ -35,6 +35,6 @@ python tools/check_layering.py
 
 默认排除 `realcard` 用例。**不要直接运行全部 `-m realcard`**：旧 CUDA 兼容池测试的适配器和断言仍未适配当前协议，并含按空闲显存倍数申请的用例。独立候选适配器与测试入口已有昇腾 910C 单芯片受控验证实例：映射、4096 字节读写健康及三个生命周期用例通过；OneRec-8B 的单次池输入消费与普通输入数值对照通过。具体身份、结果及限制见 [验证实例记录](docs/validation/2026-11-04-ascend-pool-onerec.md)，环境选择以运行时协调仓的 [现行锁定声明](https://github.com/FlagRT/runtime-team/blob/dev-1.0/dev/stack.lock.910c.v4.yaml) 为准。这不代表所有配置、生产接入或模型全部显存已验证；新的设备执行仍需核定当时的目标、窗口与资源范围。须显式选择独立测试文件并遵守资源上限；入口与启用条件见 [测试说明](tests/README.md)。
 
-探针及历史实测材料的口径见 [采集协议](docs/PROFILE-PROTOCOL.md)。`reports/` 只保留历史证据索引，历史资料在协作仓个人汇总线待公共合入；旧真卡取证逻辑默认仅打印，显式指定仓外路径才写文件。不得把未执行或被排除的用例计为通过。
+探针及历史实测材料的口径见 [采集协议](docs/PROFILE-PROTOCOL.md)。`reports/` 只保留历史证据索引，历史资料已合入协作仓公共 `dev-1.0`；旧真卡取证逻辑默认仅打印，显式指定仓外路径才写文件。不得把未执行或被排除的用例计为通过。
 
 设计入口与证据指针见 [文档索引](docs/README.md)，方向状态见 [STATUS.md](STATUS.md)。
