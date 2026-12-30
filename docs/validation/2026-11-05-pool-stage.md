@@ -20,6 +20,6 @@
 
 ## 证据与后续
 
-历史画像/卸载资料位于 [公共协作仓显存证据入口](https://github.com/FlagRT/runtime-team/tree/xliu969/memory-stage-closeout/dev/memory/evidence/flagmemory-offload)，只适用于对应历史批次。新桥接和连续模型原始证据由维护者私有保留，本摘要仅公开已审结论，不把历史卸载证据当成新池验证。
+历史画像/卸载资料位于 [公共协作仓显存证据入口](https://github.com/FlagRT/runtime-team/tree/dev-1.0/dev/memory/evidence/flagmemory-offload)，只适用于对应历史批次。新桥接和连续模型原始证据由维护者私有保留，本摘要仅公开已审结论，不把历史卸载证据当成新池验证。
 
 当前个人汇总线待维护者手动合入公共开发线；正式环境以公共协作仓现行锁定声明为准。后续验收从未覆盖范围与月度交付清单选择，不重复计算本阶段成绩。

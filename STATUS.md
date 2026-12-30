@@ -4,7 +4,7 @@
 
 ## 当前组件与阶段
 
-组件代码、接口、设计与单测位于 [FlagMemory](https://github.com/FlagRT/FlagMemory)。个人汇总线为 `xliu969/pool-impl`；协作仓个人同步线为 `xliu969/memory-stage-closeout`，均待用户手动合入各仓公共 `dev-1.0`，尚未公共合入。
+组件代码、接口、设计与单测位于 [FlagMemory](https://github.com/FlagRT/FlagMemory)。组件仓个人汇总线和协作仓个人同步线的内容均已合入各仓公共开发线，两条个人分支均已删除。两仓文档统一引用各自的公共 `dev-1.0` 分支。
 
 | 能力 | 当前状态 |
 |---|---|
@@ -17,7 +17,7 @@
 
 ## 验收与限制
 
-固定源身份、715主机通过/1旧跳过/11真卡未选，以及三生命周期和连续模型的精确边界见 [组件阶段公开验收摘要](https://github.com/FlagRT/FlagMemory/blob/xliu969/pool-impl/docs/validation/2026-11-05-pool-stage.md)。最终源为 `eef16077fb9d5982cfd136e54570ac17888b7757`，新桥接设备成绩源为 `a51ec5c00505eb6a816fcdeb57b8ccdb8c3357c5`。
+固定源身份、715主机通过/1旧跳过/11真卡未选，以及三生命周期和连续模型的精确边界见 [组件阶段公开验收摘要](https://github.com/FlagRT/FlagMemory/blob/dev-1.0/docs/validation/2026-11-05-pool-stage.md)。最终源为 `eef16077fb9d5982cfd136e54570ac17888b7757`，新桥接设备成绩源为 `a51ec5c00505eb6a816fcdeb57b8ccdb8c3357c5`。
 
 不覆盖权重/KV/激活池化、多芯片/多rank、训练/generate、性能收益或业务质量；接口语言面仍待正式冻结。固定模型输入链通过不等于显存完整交付或月度验收完成。
 
@@ -30,4 +30,4 @@
 
 ## 历史资料入口
 
-组件设计和使用入口见 [组件文档](https://github.com/FlagRT/FlagMemory/tree/xliu969/pool-impl/docs)。协作仓 [显存历史报告](https://github.com/FlagRT/runtime-team/tree/xliu969/memory-stage-closeout/dev/memory/docs/goals) 与 [历史画像/卸载证据](https://github.com/FlagRT/runtime-team/tree/xliu969/memory-stage-closeout/dev/memory/evidence/flagmemory-offload) 为对应批次可公开验收资料；新桥接原始日志仍私有保留，不混入历史迁移集。
+组件设计和使用入口见 [组件文档](https://github.com/FlagRT/FlagMemory/tree/dev-1.0/docs)。协作仓 [显存历史报告](https://github.com/FlagRT/runtime-team/tree/dev-1.0/dev/memory/docs/goals) 与 [历史画像/卸载证据](https://github.com/FlagRT/runtime-team/tree/dev-1.0/dev/memory/evidence/flagmemory-offload) 为对应批次可公开验收资料；新桥接原始日志仍私有保留，不混入历史迁移集。
