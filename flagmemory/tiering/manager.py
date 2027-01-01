@@ -209,8 +209,8 @@ class TierEntryStats:
 class TierBackend(Protocol):
     """搬运后端的最小协议：能力声明 + 逐块拷贝 + 完成确认 + 条目级统计。
 
-    真实实现 = 三套 KV→Host 卸载适配层改造到本协议（后续增量，设计第八节第 5 条）；
-    本增量用 `tests/tiering/fakes.py` 的主机内存字典模拟级二。
+    真实实现 = 四套 KV→Host 卸载适配层已接本协议（`flagmemory/tiering/backends/`，设计第八节第 5 条）；
+    主机单测用 `tests/tiering/tier_fakes.py` 的主机内存字典模拟级二。
     完成确认语义对齐池的 I-2：**经事件适配器，不许裸调厂商事件查询**——
     协议方法 `confirm` 就是那条事件适配器的占位。
     """
