@@ -8,12 +8,12 @@
 |---|---|
 | `flagmemory/pool/` | 已实现自管分级块池、当前租约访问、流序回收及可恢复关闭托管；主机回归可运行；存在昇腾小池生命周期及真实模型输入消费的已验证实例，范围见下文 |
 | `flagmemory/caps/` | 统一能力协议、分级与降级查询 |
-| `flagmemory/tiering/offload/` | 框架绑定的四套 KV→Host 卸载适配器；尚未成为池的业务消费方 |
+| `flagmemory/tiering/offload/` | 框架绑定的四套 KV→Host 卸载适配器；经推理引擎挂点工作，不经池 |
 | `flagmemory/profiling/probes/` | 随包分发的脚本集，按各目录说明调用，不作为稳定模块 API |
 | `flagmemory/interfaces/` | 类型存根及接口文档；语言面已定稿（ADR-0015，2026-11-05）：类型存根 + 接口文档，C 头触发式 |
-| `docs/design/` | 池与分层存储设计；通用分层管理器已实现（`flagmemory/tiering/manager.py`，含 promote、evict、classify_placement 及水位、审计查询），原生流有序优化三家取证齐备、立项评估中 |
+| `docs/design/` | 池与分层存储设计；通用分层管理器已实现（`flagmemory/tiering/manager.py`，含 promote、evict、classify_placement 及水位、审计查询）；池的压力回收经 `flagmemory/assembly` 的装配口（`create_tiered_pool`）接到该管理器，四家芯片共用同一装配入口；原生流有序优化三家取证齐备、立项评估中 |
 
-池本体不导入推理框架；底座由外部注入，芯片差异经能力层处理。当前原生流有序标记为假；首次芯片验证只针对显式张量级自管路径。SDK 头文件/符号调查不等于运行验证。池的换出回调在建池时可选登记（`create_pool` 的 `offload_callback`）；未登记时允许分层换出的回收请求明确抛 `NotWired`。
+池本体不导入推理框架；底座由外部注入，芯片差异经能力层处理。当前原生流有序标记为假；首次芯片验证只针对显式张量级自管路径。SDK 头文件/符号调查不等于运行验证。池的换出回调在建池时可选登记（`create_pool` 的 `offload_callback`）；未登记时允许分层换出的回收请求明确抛 `NotWired`。装配口见 `flagmemory/assembly`。
 
 ## 安装与入口
 

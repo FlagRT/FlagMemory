@@ -31,7 +31,7 @@ davinci4）。
 原对象返回）③D2H 换出主机侧字节级逐字一致（4 张量 × 3 块）④H2D 换入后新旧块号分叉在场
 （gpu[7]=召回旧内容与 gpu[0]=覆写新内容并存，load 完成上报到位）⑤审计三方相等（GPU 读回
 = host 池 = 独立重算参考，逐字节全同且 bytes 三等）⑥destroy 双形态（带在途任务排空 / 空闲
-幂等）清零；另 realcard import 行 1/1、host 全量 909 passed 2 skipped 零回归。本栈
+幂等）清零；另 realcard import 行 1/1、host 全量零回归（通过数字以各次证据集为准）。本栈
 `torch.npu.Stream.priority_range()` 不支持（RuntimeError），`npu_mem_ops.stream_priority_range()`
 兜底返回 0，`torch.npu.Stream(priority=0)` 可用。
 
@@ -150,6 +150,7 @@ D 变体（机器时间 ~20min），是否加由段2 的实际 KV 峰值现场�
   （原始输出、占用前后对照与 MANIFEST；索引见 `reports/INDEX.md`）。
 
 <!-- changelog
+2027-01-01  正文通过数声明改为不写死数字（以各次证据集为准）；带日期的历史 changelog 条目原样保留。
 2026-11-14  首登定档：运行环境锁定 910C 推理腿镜像 quay.io/ascend/vllm-ascend:v0.20.2rc1-a3（digest 与 stack.lock.910c.v4 lock.infer 逐字一致）；910C 真卡 connector 冒烟六判据 SMOKE PASS + realcard import 1/1 + host 全量 909 passed 2 skipped 零回归；带卡容器三坑（aclInit 500000/507899/选卡映射）与 priority_range 不支持事实入档；章节重排（定档节前置为 §0，原 §0-§7 顺移 §1-§8，内文交叉引用同步）。
 2027-01-01  追加 §9：910C 真卡验证登记（管理器 E2E 3/3、装配层 E2E 2/2、backend_name 实读 ascend、跑法与占用核对；证据集见 runtime-team 证据目录）。
 -->

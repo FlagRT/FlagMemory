@@ -36,7 +36,7 @@ connector 的 0.24 宿主镜像；本 RUNBOOK 即该 connector 运行环境的�
 （GPU 读回 = 主机池 = 独立重算参考逐字相等；字节账 store=load=主机池占用=3×131072B
 三方相等，DMA 计数 store 1 批 3 块 / load 1 批 3 块）⑥destroy 双形态（在途关停排空不丢
 数据 + 空闲二次关停幂等）清零（事件表清空、pending 清空、主机池清零、线程退出）；另
-realcard import 行 1/1、host 全量 909 passed 2 skipped 零回归。
+realcard import 行 1/1、host 全量零回归（通过数字以各次证据集为准）。
 
 ## 1. 使用方式
 
