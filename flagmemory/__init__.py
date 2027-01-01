@@ -5,7 +5,7 @@
     flagmemory.pool        池本体：块分级、流有序分配，分配/复用/回收/碎片四类操作。
                            不得 import 任何推理框架，只向下依赖 flagmemory.caps。
     flagmemory.caps        芯片能力抽象层：能力查询与降级分支，对接设备方向统一后端接口。
-    flagmemory.tiering     分层存储：三级放置与换入换出。三套 KV 卸载栈在
+    flagmemory.tiering     分层存储：三级放置与换入换出。四套 KV 卸载栈在
                            flagmemory.tiering.offload 下，属框架绑定的可选适配层。
     flagmemory.profiling   性能分析工具与探针。
     flagmemory.interfaces  对外接口声明（接口头文件目录）。

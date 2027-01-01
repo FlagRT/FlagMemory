@@ -22,7 +22,7 @@ vLLM）内**不可用**——import 链断在 `vllm`。寒武纪侧 connector �
 （`pin_memory()` 等价物 is_pinned=True）+ pageable 降级链③D2H 换出主机侧字节级逐字
 一致④H2D 换入后新旧块号分叉在场⑤审计三方相等（gpu 读回 = host 池 = 独立重算参考）
 ⑥destroy 双形态（带在途任务排空 / 空闲幂等）清零；另 realcard import 行 1/1、host
-全量 909 passed 零回归（含本包 13 例主机契约）。
+全量零回归（含本包 13 例主机契约；通过数字以各次证据集为准）。
 
 ## 1. 使用方式
 

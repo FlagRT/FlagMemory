@@ -1,8 +1,8 @@
 """分层存储：设备显存 → 主机内存 → 更慢介质的放置与换入换出。
 
-三套 KV→Host 卸载栈在 flagmemory.tiering.offload 下。它们是**框架绑定的可选适配层**：
+四套 KV→Host 卸载栈在 flagmemory.tiering.offload 下。它们是**框架绑定的可选适配层**：
 import 时需要宿主栈的 torch / vLLM，且各绑一个宿主栈版本，同一环境里只有一套能导入成功。
-池本体不经过它们，也不反向依赖它们。
+池不 import 它们；装配层（`flagmemory/assembly`）负责把两者接起来。池也不反向依赖它们。
 
 分层存储管理器本体在 `flagmemory.tiering.manager`（第一增量，2026-11）：放置决策
 R1..R14、双指标触发判读 E1..E4 / I1..I3、抖动抑制四件、级二账本与搬运审计，

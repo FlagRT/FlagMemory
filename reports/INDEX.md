@@ -1,6 +1,6 @@
 # reports/ —— 实测证据索引（证据本体不在本仓）
 
-本仓是**组件代码仓**：显存池本体、芯片能力抽象层、分层存储（三套 KV→Host 卸载栈）、
+本仓是**组件代码仓**：显存池本体、芯片能力抽象层、分层存储（四套 KV→Host 卸载栈）、
 性能分析工具与接口头文件目录。**实测证据不在本仓**，在公共协作仓
 `git@github.com:FlagRT/runtime-team.git` 的 `dev/memory/` 下，分两处存放：
 
@@ -8,6 +8,7 @@
 |---|---|
 | `dev/memory/docs/goals/<批次目录>/` | 结果报告：PLAN（预注册）/ RESULT（技术版）/ 通俗版 |
 | `dev/memory/evidence/flagmemory-offload/<批次目录>/` | 原始数据：逐腿 JSON、服务端与压测链日志、DMA marker 账本、腿本脚本与采样探针 |
+| `dev/memory/evidence/flagmemory-pool/<批次目录>/` | 显存池/分层存储真卡实测证据集（`<slug>-<FlagMemory 提交短哈希>`）：原始输出、占用快照与 MANIFEST |
 
 两处各有 README 说明目录与命名约定，入口：`dev/memory/STATUS.md` 的「实测证据目录」一条。
 
@@ -24,6 +25,7 @@
 | 画像规范首次双芯执行 | 2026-10-25 | P800（昆仑芯）+ 910C（昇腾）双腿 | 画像规范 v0.3 首次双芯完整执行（真模型全腿本，「换芯不换脑」）；执行中抓出规范 4 处漏洞 | `docs/goals/proto-p800-202610/`：`PLAN_protocol_run_20261025.md` + `RESULT_规范验证跑_{P800,910C,通俗版}_20261025.md` | `evidence/flagmemory-offload/p800_results_1025/`（`proto/` = P800 腿，`proto-910c/` = 910C 对照腿） |
 | PPU 卸载移植闭环 | 2026-10-26 | PPU（ZW810E）单卡 TP=1 · vLLM 0.24.0 + vllm-plugin-fl 0.3.0rc0 + ppu 卸载四补丁 | ppu 栈移植闭环 + 开关冒烟对照（冒烟口径，非规范验证口径） | `docs/goals/proto-ppu-202610/`：`PLAN_AB_PPU_20261026.md` + `RESULT_AB卸载开关_PPU_20261026.md` | 无原始数据条目 |
 | 真模型增量验证收口 | 2026-10-27 / 28 | P800（昆仑芯）· 真模型 OneRec-8B | 真模型全流程增量验证：64 GiB 锁定池档 + 自然池档双锚点；新仓重挂载零漂移、load 侧补腿首次测成、L/R 按预注册判据记无效 | `docs/goals/proto-p800-202610/`：`PLAN_规范验证跑_真模型_20261027.md` + `RESULT_规范验证跑_真模型{,_通俗版}_20261027.md` | `evidence/flagmemory-offload/p800_results_1027/`（`proto_lock/` 锁定档含预注册锚与作废趟、`proto_nat/` 自然档、`kit/` 腿本与探针） |
+| 显存三段接通 · 装配层真卡验收 | 2027-01-01 | 昇腾 910C（die 3）· 训练腿镜像 v4 实例 · `flagmemory/assembly` 装配层（池压力回收 → 分层管理器 → 真卡搬运） | 装配层端到端（`pool.reclaim(allow_tier_offload=True)` → `manager.evict` → `NpuTierBackend`）：D2H 与回读主机侧逐字节一致、新旧块号分叉、审计对账 `evicted_bytes == promoted_bytes == tier_bytes`、`close()` 干净；既有管理器 E2E 真卡套件 3/3；`pool.query_capability().backend_name` 实读 `ascend` | 无独立结果报告（证据集 MANIFEST 与 `flagmemory/tiering/offload/npu/RUNBOOK.md` §9 登记） | `evidence/flagmemory-pool/ascend-tiering-assembly-4edf347/`（`runtime-team@5e26516`） |
 
 ## 二、覆盖面一句话
 
