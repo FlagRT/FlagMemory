@@ -146,7 +146,7 @@ D 变体（机器时间 ~20min），是否加由段2 的实际 KV 峰值现场�
   507899、`device_count()==0`；这种现场用 `--privileged` 一次性容器点名目标 die
   （取证实例为 die 3），与他人空闲占位容器共存、不停任何他人容器，用完容器删净、
   目标 die 显存回落。
-- **证据集**：runtime-team `dev/memory/evidence/flagmemory-pool/ascend-tiering-assembly-<sha>/`
+- **证据集**：runtime-team `dev/memory/evidence/flagmemory-pool/ascend-tiering-assembly-4edf347/`
   （原始输出、占用前后对照与 MANIFEST；索引见 `reports/INDEX.md`）。
 
 <!-- changelog
