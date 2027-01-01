@@ -180,7 +180,8 @@ D 变体（机器时间 ~20min），是否加由段2 的实际 KV 峰值现场�
   搬运的完成事件由后台线程入表，而管理器 `_confirm` 是 8 次紧轮询（间隔 0），两者存在调度
   竞态（真卡取证时曾偶发 `TierCopyFailed`）。包装只改变等待时机，搬运、确认判据与全部被测
   口径不变。
-- **证据集**：见 `reports/INDEX.md` 批次索引（runtime-team `dev/memory/evidence/flagmemory-pool/`）。
+- **证据集**：runtime-team `dev/memory/evidence/flagmemory-pool/ascend-budget-arbiter-b735479/`
+  （原始输出、run 历史、占用前后对照与 MANIFEST；索引见 `reports/INDEX.md`）。
 
 <!-- changelog
 2027-01-01  正文通过数声明改为不写死数字（以各次证据集为准）；带日期的历史 changelog 条目原样保留。
