@@ -4,8 +4,10 @@
 存储 10 条）同一套做法：核对形参名、形参种类、有无缺省值、有无返回标注；不比对标注的
 字面文本。存根一旦与实现漂移，CI 变红。
 
-装配层的对外面只有四个：入口函数 `create_tiered_pool`、句柄类 `TieredPool`、KV 候选
-块号台账 `KvCandidateLedger`、以及芯片分派表的查表口 `resolve_tier_backend`。
+装配层的对外面：入口函数 `create_tiered_pool`、句柄类 `TieredPool`、KV 候选块号
+台账 `KvCandidateLedger`、芯片分派表的查表口 `resolve_tier_backend`，以及按用途标签的
+预算仲裁面（`BudgetPolicy` / `BudgetZone` / `BudgetReport` / `AdmissionVerdict` /
+`BudgetArbitrationReport` / `BudgetArbiter` / `create_budget_arbiter`）。
 """
 
 from __future__ import annotations
@@ -19,9 +21,16 @@ import pytest
 from flagmemory.assembly import (
     REGISTRY_KEY_VERIFICATION,
     TIER_BACKEND_REGISTRY,
+    AdmissionVerdict,
+    BudgetArbitrationReport,
+    BudgetArbiter,
+    BudgetPolicy,
+    BudgetReport,
+    BudgetZone,
     KvCandidateLedger,
     TieredCloseReport,
     TieredPool,
+    create_budget_arbiter,
     create_tiered_pool,
     resolve_tier_backend,
 )
@@ -34,7 +43,7 @@ STUB_PATH = (
 )
 
 #: 装配层对外的模块级函数
-MODULE_FUNCTIONS = ("create_tiered_pool", "resolve_tier_backend")
+MODULE_FUNCTIONS = ("create_tiered_pool", "resolve_tier_backend", "create_budget_arbiter")
 
 #: 台账类的方法（含属性访问的形状）
 LEDGER_OPERATIONS = (
@@ -48,6 +57,28 @@ LEDGER_OPERATIONS = (
 
 #: 句柄类的方法
 HANDLE_OPERATIONS = ("close",)
+
+#: 预算仲裁器的方法
+ARBITER_OPERATIONS = ("__init__", "policy", "report", "admit", "arbitrate")
+
+#: 预算仲裁面的数据类（存根字段集合须与实现的 dataclass 字段集合一致）
+BUDGET_RECORDS = (
+    ("BudgetPolicy", BudgetPolicy),
+    ("BudgetReport", BudgetReport),
+    ("AdmissionVerdict", AdmissionVerdict),
+    ("BudgetArbitrationReport", BudgetArbitrationReport),
+)
+
+
+def _stub_class_fields(name: str) -> set[str]:
+    for node in _stub_tree().body:
+        if isinstance(node, ast.ClassDef) and node.name == name:
+            return {
+                item.target.id
+                for item in node.body
+                if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name)
+            }
+    raise AssertionError(f"存根里没有类 {name}")
 
 
 def _stub_tree() -> ast.Module:
@@ -113,6 +144,7 @@ def _impl_function(name: str):
     module_functions = {
         "create_tiered_pool": create_tiered_pool,
         "resolve_tier_backend": resolve_tier_backend,
+        "create_budget_arbiter": create_budget_arbiter,
     }
     return module_functions[name]
 
@@ -162,7 +194,7 @@ class TestNormal:
 
     def test_句柄的只读属性与实现对得上(self):
         declared = _properties_of("TieredPool")
-        assert declared == {"pool", "manager", "registration", "manager_error", "candidates"}
+        assert declared == {"pool", "manager", "registration", "manager_error", "candidates", "budget"}
         for name in declared:
             assert isinstance(getattr(TieredPool, name), property), f"{name} 在实现里不是只读属性"
 
@@ -200,6 +232,13 @@ class TestBoundary:
             if name in _properties_of("TieredPool"):
                 continue
             assert hasattr(TieredPool, name), f"存根里的 TieredPool.{name} 不存在"
+        for name in _class_functions("BudgetArbiter"):
+            if name in _properties_of("BudgetArbiter"):
+                assert isinstance(getattr(BudgetArbiter, name), property)
+                continue
+            assert hasattr(BudgetArbiter, name), f"存根里的 BudgetArbiter.{name} 不存在"
+        for name, record in BUDGET_RECORDS:
+            assert hasattr(record, "__dataclass_fields__"), f"存根里的 {name} 在实现里不是数据类"
 
     def test_仅关键字参数如实标在存根里(self):
         """装配入口与管理器那句话同一口径：进池/管理器的可选参数刻意全是仅关键字。"""
@@ -231,10 +270,34 @@ class TestBoundary:
             "policy",
             "transfer_stream",
             "tier_backend",
+            "budget_policy",
             "reclaim_pressure",
         ):
             assert by_name[optional] == ("KEYWORD_ONLY", True), optional
         assert by_name["pool_kwargs"][0] == "VAR_KEYWORD"
+
+    @pytest.mark.parametrize("operation", ARBITER_OPERATIONS)
+    def test_预算仲裁器方法的形参形状与实现一致(self, operation: str):
+        stub_node = _class_functions("BudgetArbiter")[operation]
+        stub_shape, stub_has_return = _shape_from_stub(stub_node)
+        impl_attr = getattr(BudgetArbiter, operation)
+        if operation == "policy":
+            assert isinstance(impl_attr, property), "BudgetArbiter.policy 在实现里不是只读属性"
+            return
+        impl_shape, impl_has_return = _shape_from_impl(impl_attr)
+        assert stub_shape == impl_shape, (
+            f"BudgetArbiter.{operation} 的形参与存根不一致：\n"
+            f"  存根 {stub_shape}\n  实现 {impl_shape}"
+        )
+        assert stub_has_return is impl_has_return is True
+
+    @pytest.mark.parametrize("name,record", BUDGET_RECORDS)
+    def test_预算仲裁面数据类的字段与存根一致(self, name: str, record):
+        assert _stub_class_fields(name) == set(record.__dataclass_fields__), name
+
+    def test_预算水位三区在存根里登记了(self):
+        assert _stub_class_fields("BudgetZone") == {"OBSERVE", "LIMIT", "RECLAIM"}
+        assert {z.name for z in BudgetZone} == {"OBSERVE", "LIMIT", "RECLAIM"}
 
 
 class TestError:

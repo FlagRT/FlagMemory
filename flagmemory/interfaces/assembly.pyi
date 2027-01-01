@@ -2,9 +2,10 @@
 #
 # 这是什么：`flagmemory/assembly/` 的**机器可读接口声明** —— 一个装配入口
 # `create_tiered_pool`、一个装配句柄 `TieredPool`、一本 KV 候选块号台账
-# `KvCandidateLedger`、一张芯片分派表（`registry.py`）。接口语言面沿用
-# 《显存池概念与设计基础》第五节的现行口径（类型存根 + 接口文档，ADR-0015，
-# 登记处 = 指挥台仓 decisions/；本层的决策依据是 ADR-0054 与 §6 追加修订节）。
+# `KvCandidateLedger`、一张芯片分派表（`registry.py`）、以及按用途标签的预算
+# 仲裁面（`budget.py`：`BudgetPolicy` / `BudgetArbiter` / `create_budget_arbiter`）。
+# 接口语言面沿用《显存池概念与设计基础》第五节的现行口径（类型存根 + 接口文档，
+# ADR-0015，登记处 = 指挥台仓 decisions/；本层的决策依据是 ADR-0054 与 §6 追加修订节）。
 #
 # 这不是什么：不是实现，也不是另一套签名。存根与实现**同一套形参**，由
 # `tests/interfaces/test_assembly_stub_matches_impl.py` 逐个核对（形参名、形参种类、
@@ -15,12 +16,30 @@
 #
 # 两件权宜（ADR-0054 §6.2）：压力口径由入口的 reclaim_pressure 显式给定；
 # KV 候选块号由 KvCandidateLedger 台账自备。级三维持留位，本层不实现第三级。
+#
+# 预算仲裁（按用途标签）：不给 budget_policy 时句柄 `.budget is None`（仲裁未启用，
+# 如实可查）。长期归属：池的对外接口面解冻时整块下沉 `flagmemory/pool/budget.py`，
+# 对外入口（`BudgetPolicy` / `BudgetArbiter` / `create_budget_arbiter` 与
+# `report` / `admit` / `arbitrate`）与返回结构不变。
 
+from enum import Enum
 from typing import Any, Mapping
 
-from flagmemory.pool import BlockPool, PressureLevel, PoolForm, TierSpec, WorkloadType
+from flagmemory.pool import (
+    BlockPool,
+    PressureLevel,
+    PoolForm,
+    TierSpec,
+    WorkloadType,
+)
 from flagmemory.pool.base import BaseAllocator
-from flagmemory.pool.types import DestroyReport
+from flagmemory.pool.types import (
+    DegradationNotice,
+    DestroyReport,
+    ReclaimResult,
+    Watermark,
+)
+from flagmemory.pool import Purpose
 from flagmemory.tiering.manager import (
     TierBackend,
     TierDestroyReport,
@@ -48,6 +67,108 @@ class KvCandidateLedger:
         """给出仍可作候选的块号，顺手剔除已失效的块号。"""
         ...
 
+class BudgetPolicy:
+    """预算声明与配置面：全局封顶 + 按用途封顶 + 水位三区边界（观察 / 限制 / 回收）。"""
+
+    total_bytes: int
+    per_purpose: Mapping[Purpose, int]
+    limit_at: float
+    reclaim_at: float
+    def __init__(
+        self,
+        total_bytes: int,
+        per_purpose: Mapping[Purpose, int] = ...,
+        limit_at: float = ...,
+        reclaim_at: float = ...,
+    ) -> None: ...
+
+class BudgetZone(Enum):
+    """预算水位三区：观察 / 限制 / 回收。"""
+
+    OBSERVE: Any
+    LIMIT: Any
+    RECLAIM: Any
+
+class BudgetReport:
+    """预算只读报告：分区、按用途在用 / 封顶 / 超支、超支量、可压余量判读原文。"""
+
+    policy: BudgetPolicy
+    zone: BudgetZone
+    occupancy: float
+    pool_total_bytes: int
+    effective_held_bytes: int
+    in_use_by_purpose: dict[Purpose, int]
+    over_by_purpose: dict[Purpose, int]
+    total_over_bytes: int
+    over_bytes: int
+    unaddressable_over_bytes: int
+    workload: WorkloadType
+    workload_effective: WorkloadType
+    workload_basis: str
+    compressible_bytes: int
+    compressible_applied_bytes: int
+    compressible_reading: str
+    source: str
+    pool_reusable_bytes: int
+    reusable_by_purpose: dict[Purpose, int | None]
+    watermark: Watermark
+    degradations: tuple[DegradationNotice, ...]
+
+class AdmissionVerdict:
+    """分配准入判定（只判不分配）：允许 / 拒绝 + 建议让位量。"""
+
+    admitted: bool
+    nbytes: int
+    purpose: Purpose
+    zone: BudgetZone
+    workload_effective: WorkloadType
+    total_headroom_bytes: int
+    purpose_headroom_bytes: int | None
+    suggested_release_bytes: int
+    note: str
+
+class BudgetArbitrationReport:
+    """一次预算仲裁的回报：请求量、ReclaimResult 原文、让位依据、超支是否解决。"""
+
+    before: BudgetReport
+    after: BudgetReport
+    requested_bytes: int
+    target_bytes: int
+    reclaim: ReclaimResult | None
+    met_target: bool | None
+    resolved: bool | None
+    tier_offload: bool
+    tier_offload_basis: str
+    basis: str
+    released_by_purpose: dict[Purpose, int]
+    unaddressable_over_bytes: int
+    note: str
+    degradations: tuple[DegradationNotice, ...]
+
+class BudgetArbiter:
+    """预算仲裁器：report() 只读报告 / admit() 分配准入 / arbitrate() 超支仲裁。"""
+
+    def __init__(
+        self,
+        pool: BlockPool,
+        *,
+        policy: BudgetPolicy,
+        bridge: Any | None = ...,
+    ) -> None: ...
+    @property
+    def policy(self) -> BudgetPolicy: ...
+    def report(self) -> BudgetReport:
+        """只读预算报告；取数走池的 query_budget（判据 3）。"""
+        ...
+    def admit(self, nbytes: int, *, purpose: Purpose = ...) -> AdmissionVerdict:
+        """分配准入判定：只判不分配，被拒时附建议让位量。"""
+        ...
+    def arbitrate(
+        self, *, allow_tier_offload: bool | None = ...
+    ) -> BudgetArbitrationReport:
+        """超支仲裁：算让位量 → 调池回收一次 → 再取数对账；未超支不调池、不报成功。"""
+        ...
+
 class TieredCloseReport:
     """close() 的产出：管理器的销毁报告（退一级时为 None）+ 池的销毁报告。"""
 
@@ -67,6 +188,8 @@ class TieredPool:
     def manager_error(self) -> TierError | None: ...
     @property
     def candidates(self) -> KvCandidateLedger: ...
+    @property
+    def budget(self) -> BudgetArbiter | None: ...
     def close(
         self, *, wait_for_drain: bool = ..., timeout_s: float | None = ...
     ) -> TieredCloseReport:
@@ -85,6 +208,7 @@ def create_tiered_pool(
     policy: TierPolicy | None = ...,
     transfer_stream: Any | None = ...,
     tier_backend: TierBackend | None = ...,
+    budget_policy: BudgetPolicy | None = ...,
     reclaim_pressure: PressureLevel = ...,
     **pool_kwargs: Any,
 ) -> TieredPool:
@@ -94,6 +218,11 @@ def create_tiered_pool(
     # 表示「用池自己的默认值」，装配层不复述池的默认值、只把调用方给了的参数传下去。
     # tier_backend 不传且按 backend_name 查表失败（未登记 / 表项坏掉）⇒ 装配期直接抛
     # TierUnavailable，不退一级（调用方写错，属编程错误）。
+    # budget_policy 不给 ⇒ 句柄 .budget 为 None（预算仲裁未启用，如实可查）。
+
+def create_budget_arbiter(pool: BlockPool, *, policy: BudgetPolicy) -> BudgetArbiter:
+    """建独立预算仲裁器（不依赖分层存储）；policy 必须是 BudgetPolicy（不给空壳）。"""
+    ...
 
 def resolve_tier_backend(backend_id: str) -> TierBackend:
     """按后端标识查芯片分派表（可选便捷口；未登记 ⇒ TierUnavailable）。"""
