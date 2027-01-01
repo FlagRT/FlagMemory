@@ -33,6 +33,12 @@
 查表（可选便捷口；表里四个键是未核实取值，见 `registry.py` 模块头）。
 
 **级三**：维持留位（`tier3_backend_registered` 恒假），本层不实现第三级。
+
+**预算仲裁（按用途标签）**：`create_tiered_pool(..., budget_policy=...)` 装配一个
+`BudgetArbiter`（`assembly/budget.py`，句柄 `.budget`）；不给策略时 `.budget is None`
+（仲裁未启用，如实可查，不给空壳）。仲裁的让量限幅经换出桥的 `bind_evict_target`
+传给管理器（按 `target_bytes` 停，同时保留强制压力口径以越过水位门限）；平时回收
+不带限幅，口径不变。
 """
 
 from __future__ import annotations
@@ -62,6 +68,7 @@ from ..tiering.manager import (
     create_tier_manager,
     destroy_tier_manager,
 )
+from .budget import BudgetArbiter, BudgetPolicy
 from .candidates import KvCandidateLedger
 from .registry import resolve_tier_backend
 
@@ -79,6 +86,7 @@ class _OffloadBridge:
         self._manager: TierManager | None = None
         self._candidates = candidates
         self._pressure = pressure
+        self._evict_target_bytes: int | None = None
 
     @property
     def attached(self) -> bool:
@@ -88,15 +96,29 @@ class _OffloadBridge:
     def attach(self, manager: TierManager) -> None:
         self._manager = manager
 
+    def bind_evict_target(self, target_bytes: int | None) -> None:
+        """给本次换出设让量限幅（预算仲裁用；`None` = 复位，按压力口径换到顶不变）。
+
+        设了数时管理器按 `target_bytes` 停（够量即停），同时保留强制压力口径以越过
+        水位门限；调用方用完必须在 `finally` 里复位，平时回收口径不变。
+        """
+        self._evict_target_bytes = target_bytes
+
     def __call__(self, pool: BlockPool) -> int:
         if self._manager is None:
             raise NotWired(
                 "分层换出回调已登记但装配未完成：管理器尚未挂接（或建失败退一级）。"
                 "按「不给空壳」的纪律这里报 NotWired，不返回假成功；池本体照常可用。"
             )
-        result = self._manager.evict(
-            self._candidates.kv_block_ids(pool), pressure=self._pressure
-        )
+        candidates = self._candidates.kv_block_ids(pool)
+        if self._evict_target_bytes is None:
+            result = self._manager.evict(candidates, pressure=self._pressure)
+        else:
+            result = self._manager.evict(
+                candidates,
+                target_bytes=self._evict_target_bytes,
+                pressure=self._pressure,
+            )
         return result.evicted_bytes
 
 
@@ -127,6 +149,7 @@ class TieredPool:
         manager_error: TierError | None,
         bridge: _OffloadBridge,
         candidates: KvCandidateLedger,
+        budget: BudgetArbiter | None = None,
     ) -> None:
         self._pool = pool
         self._manager = manager
@@ -134,6 +157,7 @@ class TieredPool:
         self._manager_error = manager_error
         self._bridge = bridge
         self._candidates = candidates
+        self._budget = budget
         self._close_report: TieredCloseReport | None = None
 
     # —— 只读属性 ——
@@ -165,6 +189,11 @@ class TieredPool:
     def candidates(self) -> KvCandidateLedger:
         """KV 候选块号台账：业务侧把可换出的 KV 块号 `track` 进来（见 candidates.py）。"""
         return self._candidates
+
+    @property
+    def budget(self) -> BudgetArbiter | None:
+        """预算仲裁器（按用途标签）；没给 `budget_policy` 时为 None（仲裁未启用，如实可查）。"""
+        return self._budget
 
     # —— 收尾 ——
 
@@ -211,6 +240,7 @@ def create_tiered_pool(
     policy: TierPolicy | None = None,
     transfer_stream: Any | None = None,
     tier_backend: TierBackend | None = None,
+    budget_policy: BudgetPolicy | None = None,
     reclaim_pressure: PressureLevel = PressureLevel.HIGH,
     **pool_kwargs: Any,
 ) -> TieredPool:
@@ -237,6 +267,8 @@ def create_tiered_pool(
     - `tier_backend`：搬运后端接线层实例。**显式给为主**；不给时才按
       `pool.query_capability().backend_name` 查 `assembly/registry.py` 的表（可选便捷口，
       表里的键是未核实取值）。
+    - `budget_policy`：预算策略（按用途标签）。给了就在句柄上装配 `BudgetArbiter`
+      （`.budget`）；不给 `.budget is None`（仲裁未启用，如实可查，不给空壳）。
     - `reclaim_pressure`：压力回收触发换出时的压力口径（默认 `HIGH`）。换出回调只收池
       实例、拿不到 `reclaim` 的压力等级，所以由装配入口显式给定这一次的口径（权宜，
       ADR-0054 §6.2）。
@@ -260,6 +292,10 @@ def create_tiered_pool(
             f"reclaim_pressure 必须取自 PressureLevel，收到 {reclaim_pressure!r}；"
             "装配层不猜压力口径（ADR-0054 §6.2）。"
         )
+    if budget_policy is not None and not isinstance(budget_policy, BudgetPolicy):
+        raise InvalidArgument(
+            f"budget_policy 必须是 BudgetPolicy 或 None，收到 {budget_policy!r}"
+        )
 
     candidates = KvCandidateLedger()
     bridge = _OffloadBridge(candidates, reclaim_pressure)
@@ -279,6 +315,11 @@ def create_tiered_pool(
         offload_callback=bridge,
         **pool_params,
         **pool_kwargs,
+    )
+    budget = (
+        BudgetArbiter(pool, policy=budget_policy, bridge=bridge)
+        if budget_policy is not None
+        else None
     )
 
     adapter = tier_backend
@@ -310,6 +351,7 @@ def create_tiered_pool(
             manager_error=exc,
             bridge=bridge,
             candidates=candidates,
+            budget=budget,
         )
 
     bridge.attach(manager)
@@ -330,4 +372,5 @@ def create_tiered_pool(
         manager_error=None,
         bridge=bridge,
         candidates=candidates,
+        budget=budget,
     )

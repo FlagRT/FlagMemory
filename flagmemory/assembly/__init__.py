@@ -25,6 +25,15 @@
 两件权宜与级三留位的登记处：`decisions/ADR-0054`（指挥台仓）§6.2 / §6.3 / §3.5。
 """
 
+from .budget import (
+    AdmissionVerdict,
+    BudgetArbitrationReport,
+    BudgetArbiter,
+    BudgetPolicy,
+    BudgetReport,
+    BudgetZone,
+    create_budget_arbiter,
+)
 from .candidates import KvCandidateLedger
 from .registry import (
     REGISTRY_KEY_VERIFICATION,
@@ -34,11 +43,18 @@ from .registry import (
 from .tiered_pool import TieredCloseReport, TieredPool, create_tiered_pool
 
 __all__ = [
+    "AdmissionVerdict",
+    "BudgetArbitrationReport",
+    "BudgetArbiter",
+    "BudgetPolicy",
+    "BudgetReport",
+    "BudgetZone",
     "KvCandidateLedger",
     "REGISTRY_KEY_VERIFICATION",
     "TIER_BACKEND_REGISTRY",
     "TieredCloseReport",
     "TieredPool",
+    "create_budget_arbiter",
     "create_tiered_pool",
     "resolve_tier_backend",
 ]
