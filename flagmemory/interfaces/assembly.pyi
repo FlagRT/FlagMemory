@@ -77,9 +77,9 @@ def create_tiered_pool(
     backend: Any,
     *,
     level2_capacity_bytes: int,
-    device_index: int = ...,
-    form: PoolForm = ...,
-    workload: WorkloadType = ...,
+    device_index: int | None = ...,
+    form: PoolForm | None = ...,
+    workload: WorkloadType | None = ...,
     base_allocator: BaseAllocator | None = ...,
     tier_spec: TierSpec | None = ...,
     policy: TierPolicy | None = ...,
@@ -90,6 +90,10 @@ def create_tiered_pool(
 ) -> TieredPool:
     """一次装起池 + 分层管理器 + 搬运后端。管理器报错不启 ⇒ 退一级（manager 为 None），池照常可用。"""
     ...
+    # 池侧透传参数（device_index / form / workload / base_allocator / tier_spec）缺省 None
+    # 表示「用池自己的默认值」，装配层不复述池的默认值、只把调用方给了的参数传下去。
+    # tier_backend 不传且按 backend_name 查表失败（未登记 / 表项坏掉）⇒ 装配期直接抛
+    # TierUnavailable，不退一级（调用方写错，属编程错误）。
 
 def resolve_tier_backend(backend_id: str) -> TierBackend:
     """按后端标识查芯片分派表（可选便捷口；未登记 ⇒ TierUnavailable）。"""

@@ -17,6 +17,11 @@
 返回 0。管理器建失败（级二容量不够 `T-8`、无搬运后端 `T-11`、水位不可用 `T-1`、后端标识
 与池不一致……）时**池照常可用**（退一级），失败原因留在 `TieredPool.manager_error`。
 
+**两类失败分开（长期口径）**：建管理器失败＝环境条件，退一级（上一段）；而按
+`backend_name` 查注册表失败（`backend_id` 未登记、表项不是「模块:工厂名」形式、接线层加载
+失败……）＝调用方写错了，属编程错误，**装配期立刻上抛**，不退一级 —— 否则拼错的键会被
+藏到很久以后才在 `reclaim` 处以 `NotWired` 的面目冒出来，掩盖真正的原因。
+
 **两件权宜（登记在 ADR-0054 §6.2）**：
 
 1. 压力口径由装配入口的 `reclaim_pressure` 显式给定（默认 `HIGH`），装配层不猜 —— 换出
@@ -198,9 +203,9 @@ def create_tiered_pool(
     backend: Any,
     *,
     level2_capacity_bytes: int,
-    device_index: int = 0,
-    form: PoolForm = PoolForm.AUTO,
-    workload: WorkloadType = WorkloadType.MIXED,
+    device_index: int | None = None,
+    form: PoolForm | None = None,
+    workload: WorkloadType | None = None,
     base_allocator: BaseAllocator | None = None,
     tier_spec: TierSpec | None = None,
     policy: TierPolicy | None = None,
@@ -222,10 +227,11 @@ def create_tiered_pool(
     参数：
 
     - `backend` / `device_index` / `form` / `workload` / `base_allocator` / `tier_spec`：
-      池要的那一套，原样交给 `create_pool`（缺省值与 `create_pool` 现行口径一致）；
-      池其余建池参数（`tier_count` / `reuse` / `barrier_timeout_s` …）经 `**pool_kwargs`
-      原样透传，装配层不复述池的参数表。**不要传 `offload_callback`** —— 换出回调由
-      装配层登记的空壳占位。
+      池要的那一套。池侧透传参数一律 `... | None = None`，`None` 表示「用池自己的默认值」：
+      装配层只把调用方真正给了的参数传下去，**不复述也不抄录池的默认值**（池将来改默认值，
+      装配层不跟着漂）。池其余建池参数（`tier_count` / `reuse` / `barrier_timeout_s` …）
+      经 `**pool_kwargs` 原样透传。**不要传 `offload_callback`** —— 换出回调由装配层登记的
+      空壳占位。
     - `level2_capacity_bytes` / `policy` / `transfer_stream`：管理器要的那一套，原样交给
       `create_tier_manager`（级二容量不给缺省：`T-8` 要按池容量算，装配层不替调用方定）。
     - `tier_backend`：搬运后端接线层实例。**显式给为主**；不给时才按
@@ -238,6 +244,10 @@ def create_tiered_pool(
     失败口径：
 
     - 建池本身失败（L0 核心能力不齐、形态定不下来……）原样上抛，与 `create_pool` 一致；
+    - **查表失败＝编程错误，立刻上抛**：`tier_backend` 不传且 `pool.query_capability()
+      .backend_name` 不在注册表里（或表项写法坏掉、接线层加载失败）⇒ 先收掉已建好的池，
+      再把查表异常原样抛出，不返回退一级句柄（会把拼错的键藏到 `reclaim` 处才以
+      `NotWired` 冒出来）；
     - **管理器报错不启**（`TierError` 家族：级二容量不大于级一 `T-8`、无搬运后端 `T-11`、
       设备侧水位不可用 `T-1`、搬运后端标识与池不一致…）⇒ 不抛，返回退一级的句柄：
       `manager` / `registration` 为 None、`manager_error` 给出原因，池照常可用，
@@ -253,21 +263,37 @@ def create_tiered_pool(
 
     candidates = KvCandidateLedger()
     bridge = _OffloadBridge(candidates, reclaim_pressure)
+    pool_params: dict[str, Any] = {}
+    if device_index is not None:
+        pool_params["device_index"] = device_index
+    if form is not None:
+        pool_params["form"] = form
+    if workload is not None:
+        pool_params["workload"] = workload
+    if base_allocator is not None:
+        pool_params["base_allocator"] = base_allocator
+    if tier_spec is not None:
+        pool_params["tier_spec"] = tier_spec
     pool = create_pool(
         backend,
-        device_index=device_index,
-        form=form,
-        workload=workload,
-        base_allocator=base_allocator,
-        tier_spec=tier_spec,
         offload_callback=bridge,
+        **pool_params,
         **pool_kwargs,
     )
 
     adapter = tier_backend
-    try:
-        if adapter is None:
+    if adapter is None:
+        # 查表失败＝调用方写错了（编程错误）：立刻上抛、不退一级；先把已建的池收掉，
+        # 不留无主池。建管理器的失败才走下面的「退一级」。
+        try:
             adapter = resolve_tier_backend(pool.query_capability().backend_name)
+        except Exception:
+            try:
+                pool.destroy_pool()
+            except Exception:
+                pass
+            raise
+    try:
         manager = create_tier_manager(
             pool,
             adapter,

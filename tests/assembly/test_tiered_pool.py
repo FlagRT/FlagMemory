@@ -17,6 +17,10 @@
 
 全部由假后端撑起（池 = `tests/pool/fakes.py` 的 `CompletingBackend`，搬运 = 
 `tests/tiering/tier_fakes.py` 的 `FakeTierBackend`），不碰真卡、不 import 框架。
+
+S2b 口径订正（2027-01-01，`tasks/T-070-S2b-派工单-三处口径订正.md`）另钉两条：
+未登记的 `backend_id` 在装配期立刻报错（`TestError`）；没给的池侧参数不出现在
+`create_pool` 调用里、池用它自己的默认值（`TestBoundary`）。
 """
 
 from __future__ import annotations
@@ -241,30 +245,52 @@ class TestBoundary:
         assert assembled.registration.probed is not None
         assembled.close()
 
-    def test_未登记的标识查表报错退一级_池照常可用(self, tier_backend):
-        """池的后端标识不在表里（本夹具的假后端就是）：退一级，原因可查，池照常可用。"""
-        device = make_device_backend(name="kunlunxin-like")
+    def test_不传池侧参数时不给create_pool塞值_池用它自己的默认值(
+        self, device_backend, tier_backend, monkeypatch
+    ):
+        """S2b 裁定 c：没给的池侧参数不出现在 create_pool 调用里（不复述池的默认值）。"""
+        import flagmemory.assembly.tiered_pool as assembly_module
+        from flagmemory.pool import create_pool as real_create_pool
+
+        recorded: dict[str, object] = {}
+
+        def spy_create_pool(backend, **kwargs):
+            recorded.update(kwargs)
+            return real_create_pool(backend, **kwargs)
+
+        monkeypatch.setattr(assembly_module, "create_pool", spy_create_pool)
         assembled = create_tiered_pool(
-            device,
+            device_backend,
+            tier_spec=TIER_SPEC,
+            level2_capacity_bytes=LEVEL2_CAP,
+            tier_backend=tier_backend,
+        )
+        for name in ("device_index", "form", "workload", "base_allocator"):
+            assert name not in recorded, (
+                f"{name} 没传却被装配层塞进了 create_pool 调用：{recorded}"
+            )
+        assert set(recorded) == {"offload_callback", "tier_spec"}
+        assert recorded["tier_spec"] is TIER_SPEC
+        assert assembled.manager is not None and assembled.manager_error is None
+        assembled.close()
+
+        # 对照：调用方真正给了的池侧参数仍要原样传下去（None 哨兵不是吞参数）。
+        recorded.clear()
+        explicit = create_tiered_pool(
+            device_backend,
+            device_index=0,
             form=PoolForm.HANDLE,
             workload=WorkloadType.GENERATIVE,
             tier_spec=TIER_SPEC,
             level2_capacity_bytes=LEVEL2_CAP,
-            policy=DEFAULT_POLICY,
+            tier_backend=tier_backend,
         )
-        assert assembled.manager is None and assembled.registration is None
-        assert isinstance(assembled.manager_error, TierUnavailable)
-        assert "不在装配层注册表" in str(assembled.manager_error)
-        # 池照常可用（退一级）
-        view = assembled.pool.alloc_on_stream(BLOCK_BYTES, purpose=Purpose.KV_CACHE)
-        tier_backend.device_blocks[view.block_id] = b"x" * BLOCK_BYTES
-        assembled.candidates.track(view.block_id)
-        with pytest.raises(NotWired):
-            assembled.pool.reclaim(pressure=PressureLevel.HIGH, allow_tier_offload=True)
-        assembled.pool.free_block(view.block_id)
-        assembled.pool.drain_stream()
-        assembled.close()
-        assert assembled.pool.destroyed is True
+        assert recorded["device_index"] == 0
+        assert recorded["form"] is PoolForm.HANDLE
+        assert recorded["workload"] is WorkloadType.GENERATIVE
+        assert recorded["tier_spec"] is TIER_SPEC
+        assert "base_allocator" not in recorded
+        explicit.close()
 
 
 # ======================================================================
@@ -273,6 +299,24 @@ class TestBoundary:
 
 
 class TestError:
+    def test_未登记的标识装配期就报错_错误信息带键名和已有键(self):
+        """S2b 裁定 b：查表失败＝调用方写错，属编程错误 ⇒ 装配期立刻抛错，不退一级。"""
+        device = make_device_backend(name="kunlunxin-like")
+        with pytest.raises(TierUnavailable) as excinfo:
+            create_tiered_pool(
+                device,
+                form=PoolForm.HANDLE,
+                workload=WorkloadType.GENERATIVE,
+                tier_spec=TIER_SPEC,
+                level2_capacity_bytes=LEVEL2_CAP,
+                policy=DEFAULT_POLICY,
+            )
+        message = str(excinfo.value)
+        assert "kunlunxin-like" in message, "错误信息要带上那个未登记的键名"
+        for known in TIER_BACKEND_REGISTRY:
+            assert known in message, f"错误信息要带上注册表已有的键 {known!r}"
+        assert "不在装配层注册表" in message
+
     def test_装配前壳未挂接仍报NotWired且池账本不坏(self, device_backend):
         """断言 5：管理器还没挂接（或没建成）时，回调报 NotWired 而不是静默返回 0。"""
         bridge = _OffloadBridge(KvCandidateLedger(), PressureLevel.HIGH)
