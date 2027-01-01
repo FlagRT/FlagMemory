@@ -149,8 +149,42 @@ D 变体（机器时间 ~20min），是否加由段2 的实际 KV 峰值现场�
 - **证据集**：runtime-team `dev/memory/evidence/flagmemory-pool/ascend-tiering-assembly-4edf347/`
   （原始输出、占用前后对照与 MANIFEST；索引见 `reports/INDEX.md`）。
 
+## 10. 预算仲裁真卡验证登记（910C）
+
+910C 单 die 真卡上，装配层的预算仲裁（按用途标签）套件已通过。取值与环境为取证实例；镜像版本事实以 runtime-team 现行锁定声明为准。
+
+| 套件 | 用例数 | 结果（910C 单 die 实例，2027-01-01） |
+|---|---|---|
+| `tests/assembly/test_budget_ascend_realcard.py`（预算仲裁） | 3 | 3 passed（连续两轮一致） |
+
+- **取数链路**：`BudgetArbiter.report()` / `arbitrate()` 经池的 `query_budget()` 取按用途
+  在用字节与水位（池自统计，`source` 原样透传）；按用途的可复用字节池没有对外口，
+  `reusable_by_purpose` 各项记 `None` 并附 `per_purpose_reusable_unavailable` 降级条目
+  （不猜数）。让位量按 `target_bytes` 精确给定，经换出桥的 `bind_evict_target` 传给管理器，
+  够量即停（4 个候选、目标 2 块时只换出 2 块）。
+- **一次超支仲裁的实测结果（实例）**：4 块 KV（每块 2097152 字节）在用、按用途封顶 2 块
+  ⇒ `over_bytes=4194304`；`arbitrate(allow_tier_offload=True)` 后
+  `tier_offloaded_bytes=4194304`、级二 `entry_count=2 / used_bytes=4194304`、审计
+  `evicted_bytes=4194304`、`evicted_entries=2`、`copy_failures=0`，D2H 主机侧逐字节一致，
+  仲裁后 `over_bytes=0`、`resolved=True`；未超支时 `arbitrate()` 不调池（`pool.reclaim`
+  调用 0 次）、`reclaim / met_target / resolved` 均为 `None`。
+- **装配两形态**：带 `budget_policy` 的 `create_tiered_pool` 装配成功、`.budget` 非 `None`；
+  不给策略时 `.budget is None`，管理器照常建成。
+- **跑法与现场条件**：一次性容器（`--network none`、驱动只读挂载、仓只读挂载）、显式指到
+  测试文件、`-m realcard -p no:cacheprovider`，目标 die 由 `FLAGMEMORY_REALCARD_DEVICE`
+  点名。910c-11 十六张 die 全被其他运行中容器显式映射时，非特权 `--device` 容器 aclInit
+  报 507899、`device_count()==0`；这种现场用 `--privileged` 一次性容器点名目标 die
+  （取证实例为 die 3），与他人空闲占位容器共存、不停任何他人容器，用完容器删净、目标 die
+  显存回落。
+- **测试侧等待包装**：真卡套件在 `copy_out` 返回前等待完成事件入表（最多 5 秒）——既有多线程
+  搬运的完成事件由后台线程入表，而管理器 `_confirm` 是 8 次紧轮询（间隔 0），两者存在调度
+  竞态（真卡取证时曾偶发 `TierCopyFailed`）。包装只改变等待时机，搬运、确认判据与全部被测
+  口径不变。
+- **证据集**：见 `reports/INDEX.md` 批次索引（runtime-team `dev/memory/evidence/flagmemory-pool/`）。
+
 <!-- changelog
 2027-01-01  正文通过数声明改为不写死数字（以各次证据集为准）；带日期的历史 changelog 条目原样保留。
 2026-11-14  首登定档：运行环境锁定 910C 推理腿镜像 quay.io/ascend/vllm-ascend:v0.20.2rc1-a3（digest 与 stack.lock.910c.v4 lock.infer 逐字一致）；910C 真卡 connector 冒烟六判据 SMOKE PASS + realcard import 1/1 + host 全量 909 passed 2 skipped 零回归；带卡容器三坑（aclInit 500000/507899/选卡映射）与 priority_range 不支持事实入档；章节重排（定档节前置为 §0，原 §0-§7 顺移 §1-§8，内文交叉引用同步）。
 2027-01-01  追加 §9：910C 真卡验证登记（管理器 E2E 3/3、装配层 E2E 2/2、backend_name 实读 ascend、跑法与占用核对；证据集见 runtime-team 证据目录）。
+2027-01-01  追加 §10：预算仲裁真卡验证登记（3 passed 连续两轮、取数链路与降级口径、让量限幅、跑法与现场条件、证据集指针）。
 -->
