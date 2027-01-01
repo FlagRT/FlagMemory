@@ -99,7 +99,8 @@ def resolve_tier_backend(backend_id: str) -> TierBackend:
     """按后端标识查芯片分派表（可选便捷口；未登记 ⇒ TierUnavailable）。"""
     ...
 
-#: 表里的键是否为核实过的规范取值（恒 False：键取自四家接线层缺省值，未经真卡核实）。
-REGISTRY_KEYS_VERIFIED: bool
+#: 每个键各自的核实状态（逐键登记、互不牵连；当前仅 `ascend` 为 True，逐键依据与日期见
+#: registry.py 的注释）。
+REGISTRY_KEY_VERIFICATION: Mapping[str, bool]
 #: 后端标识 → 「接线层模块:类名」的只读映射（字符串路径，不在模块顶层 import 接线层）。
 TIER_BACKEND_REGISTRY: Mapping[str, str]

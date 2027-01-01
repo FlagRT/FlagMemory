@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from flagmemory.assembly import (
-    REGISTRY_KEYS_VERIFIED,
+    REGISTRY_KEY_VERIFICATION,
     TIER_BACKEND_REGISTRY,
     KvCandidateLedger,
     TieredCloseReport,
@@ -183,9 +183,10 @@ class TestNormal:
             for item in _stub_tree().body
             if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name)
         }
-        assert "REGISTRY_KEYS_VERIFIED" in annotations
+        assert "REGISTRY_KEY_VERIFICATION" in annotations
         assert "TIER_BACKEND_REGISTRY" in annotations
-        assert REGISTRY_KEYS_VERIFIED is False
+        assert set(REGISTRY_KEY_VERIFICATION) == set(TIER_BACKEND_REGISTRY)
+        assert {k for k, v in REGISTRY_KEY_VERIFICATION.items() if v} == {"ascend"}
         assert len(TIER_BACKEND_REGISTRY) == 4
 
 

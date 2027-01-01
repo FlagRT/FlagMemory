@@ -27,7 +27,7 @@
 
 from .candidates import KvCandidateLedger
 from .registry import (
-    REGISTRY_KEYS_VERIFIED,
+    REGISTRY_KEY_VERIFICATION,
     TIER_BACKEND_REGISTRY,
     resolve_tier_backend,
 )
@@ -35,7 +35,7 @@ from .tiered_pool import TieredCloseReport, TieredPool, create_tiered_pool
 
 __all__ = [
     "KvCandidateLedger",
-    "REGISTRY_KEYS_VERIFIED",
+    "REGISTRY_KEY_VERIFICATION",
     "TIER_BACKEND_REGISTRY",
     "TieredCloseReport",
     "TieredPool",

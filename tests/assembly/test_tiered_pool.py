@@ -21,6 +21,10 @@
 S2b 口径订正（2027-01-01，`tasks/T-070-S2b-派工单-三处口径订正.md`）另钉两条：
 未登记的 `backend_id` 在装配期立刻报错（`TestError`）；没给的池侧参数不出现在
 `create_pool` 调用里、池用它自己的默认值（`TestBoundary`）。
+
+S4b 口径（2027-01-01，`tasks/T-070-S4b-派工单-注册表核实状态按键登记.md`）另拆一条：
+注册表键的核实状态逐键登记（`REGISTRY_KEY_VERIFICATION`，当前仅 `ascend` 已核实），
+不再有四键共用的总开关（`TestStructure`）。
 """
 
 from __future__ import annotations
@@ -44,7 +48,7 @@ from conftest import (
 )
 
 from flagmemory.assembly import (
-    REGISTRY_KEYS_VERIFIED,
+    REGISTRY_KEY_VERIFICATION,
     TIER_BACKEND_REGISTRY,
     KvCandidateLedger,
     TieredPool,
@@ -475,7 +479,18 @@ class TestStructure:
         source = (ASSEMBLY_DIR / "registry.py").read_text(encoding="utf-8")
         assert "TIER_BACKEND_REGISTRY" in source
         assert len(TIER_BACKEND_REGISTRY) == 4
-        assert REGISTRY_KEYS_VERIFIED is False, "键的取值未核实（ADR-0054 §6.3），不许翻真"
+
+    def test_注册表核实状态按键登记_仅ascend已核实(self):
+        """核实状态逐键登记，不是四键共用的同一个布尔（ADR-0054 §9：证据到哪说到哪）。"""
+        source = (ASSEMBLY_DIR / "registry.py").read_text(encoding="utf-8")
+        assert "REGISTRY_KEYS_VERIFIED" not in source, "四键共用的总开关已拆除，不许回潮"
+        assert set(REGISTRY_KEY_VERIFICATION) == set(TIER_BACKEND_REGISTRY)
+        flags = list(REGISTRY_KEY_VERIFICATION.values())
+        assert all(isinstance(flag, bool) for flag in flags)
+        assert set(flags) == {True, False}, (
+            "四个键的核实状态不应是同一个布尔（当前只核实过 ascend 一家）"
+        )
+        assert {k for k, v in REGISTRY_KEY_VERIFICATION.items() if v} == {"ascend"}
 
     def test_注册表存字符串路径_模块顶层不import接线层(self):
         """表里是「模块:类名」字符串；registry.py 的 import 区不得出现 backends 包。"""
