@@ -120,6 +120,36 @@ D 变体（机器时间 ~20min），是否加由段2 的实际 KV 峰值现场�
 - 本地参考副本：`%TEMP%/vllm-ascend-src/`（含 vllm-ascend model_runner_v1.py，行号证据在
   REPORT 与 MSG_leader_v2 中引用为 model_runner_v1.py:3486/:4003）。
 
+## 9. 分层存储管理器与装配层真卡验证登记（910C）
+
+910C 单 die 真卡上，分层存储管理器的端到端套件与显存三段接通的装配层端到端套件均已通过。
+取值与环境为取证实例；镜像版本事实以 runtime-team 现行锁定声明为准。
+
+| 套件 | 用例数 | 结果（910C 单 die 实例，2027-01-01） |
+|---|---|---|
+| `tests/tiering/test_npu_tier_manager_realcard.py`（管理器 E2E 异步轨） | 3 | 3 passed |
+| `tests/assembly/test_tiered_pool_ascend_realcard.py`（装配层 E2E） | 2 | 2 passed（连续两轮一致） |
+
+- **装配层链路**：`pool.reclaim(pressure=HIGH, allow_tier_offload=True)` → 建池时登记的换出
+  回调 → `manager.evict` → `NpuTierBackend` 的 `copy_out` / `copy_in` → 级二主机副本。
+  一次 KV 块换出 → 换入走通：D2H 与回读均主机侧逐字节一致，新旧块号分叉，审计对账
+  `evicted_bytes == promoted_bytes == tier_bytes`、条目 1/1、`copy_failures == 0`；`close()`
+  后在途为空、级二无残留、池 `DestroyReport.completed` 为真。
+- **`backend_name` 实际取值**：910C 上以设备上下文真机后端
+  （`runtime.backends.ascend.backend.AscendBackend`，`name == "ascend"`）建池后，
+  `pool.query_capability().backend_name == "ascend"`，与装配层注册表 `ascend` 键一致。
+  （真卡用例的池底座是测试侧张量底座 `RealCardBackend`，其 `backend_name` 为
+  `realcard-tensor-level`，不是芯片标识。）
+- **跑法**：一次性容器（`--network none`、驱动只读挂载、仓只读挂载）、显式指到测试文件、
+  `-m realcard -p no:cacheprovider`，目标 die 由 `FLAGMEMORY_REALCARD_DEVICE` 点名。
+  910c-11 十六张 die 全被其他运行中容器显式映射时，非特权 `--device` 容器 aclInit 报
+  507899、`device_count()==0`；这种现场用 `--privileged` 一次性容器点名目标 die
+  （取证实例为 die 3），与他人空闲占位容器共存、不停任何他人容器，用完容器删净、
+  目标 die 显存回落。
+- **证据集**：runtime-team `dev/memory/evidence/flagmemory-pool/ascend-tiering-assembly-<sha>/`
+  （原始输出、占用前后对照与 MANIFEST；索引见 `reports/INDEX.md`）。
+
 <!-- changelog
 2026-11-14  首登定档：运行环境锁定 910C 推理腿镜像 quay.io/ascend/vllm-ascend:v0.20.2rc1-a3（digest 与 stack.lock.910c.v4 lock.infer 逐字一致）；910C 真卡 connector 冒烟六判据 SMOKE PASS + realcard import 1/1 + host 全量 909 passed 2 skipped 零回归；带卡容器三坑（aclInit 500000/507899/选卡映射）与 priority_range 不支持事实入档；章节重排（定档节前置为 §0，原 §0-§7 顺移 §1-§8，内文交叉引用同步）。
+2027-01-01  追加 §9：910C 真卡验证登记（管理器 E2E 3/3、装配层 E2E 2/2、backend_name 实读 ascend、跑法与占用核对；证据集见 runtime-team 证据目录）。
 -->

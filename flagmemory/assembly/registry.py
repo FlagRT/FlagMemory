@@ -10,13 +10,15 @@
 导入成功（见 `flagmemory/tiering/__init__.py` 模块头）。这里用 `importlib` 按需加载，
 只有真正被选中的那一家才会进 `sys.modules`。
 
-**键的取值现状：未核实（ADR-0054 §6.3）**。键取自 `pool.query_capability().backend_name`，
-而它最终来自设备后端的 `backend.name` —— 全仓没有规范词表，只要求「非空字符串」。下表
-四个键是照四家接线层构造函数各自登记的 `backend_id` 缺省值抄下来的（`ascend` /
-`kunlunxin` / `ppu` / `cambricon`），**未经真卡取数核实**：真卡上 `backend.name` 实际填
-什么，尚无登记处。所以本表的用法是「可选便捷口」—— **显式传 `tier_backend` 为主**；
-不传时才按 `backend_name` 查表。规范芯片标识字段另提问询给设备上下文方向，本轮不擅自
-扩张跨方向接口（ADR-0054 §4 / §6.3）。
+**键的取值现状（ADR-0054 §6.3）**。键取自 `pool.query_capability().backend_name`，而它最终
+来自设备后端的 `backend.name` —— 全仓没有规范词表，只要求「非空字符串」。下表四个键是照
+四家接线层构造函数各自登记的 `backend_id` 缺省值抄下来的（`ascend` / `kunlunxin` / `ppu` /
+`cambricon`）。**其中 `ascend` 已由真卡实测取值核实**：910C 上用设备上下文真机后端
+（`runtime.backends.ascend.backend.AscendBackend`，`name == "ascend"`）建池后，
+`pool.query_capability().backend_name` 实读 `"ascend"`，与表里的键一致（证据见 `reports/INDEX.md`
+的装配层真卡验收批次）。其余三键仍未核实；`REGISTRY_KEYS_VERIFIED` 是四键共用的总开关，
+四键全部核实前维持 `False`。本表的用法仍是「可选便捷口」—— **显式传 `tier_backend` 为主**；
+不传时才按 `backend_name` 查表。规范芯片标识字段另提问询给设备上下文方向（ADR-0054 §4 / §6.3）。
 """
 
 from __future__ import annotations
@@ -29,12 +31,13 @@ from ..tiering.manager import TierBackend, TierUnavailable
 
 __all__ = ["TIER_BACKEND_REGISTRY", "REGISTRY_KEYS_VERIFIED", "resolve_tier_backend"]
 
-#: 表里的四个键是否为核实过的规范取值。恒 False：键取自四家接线层的缺省值，未经真卡核实
-#: （ADR-0054 §6.3）。核实后翻真并在 changelog 注明取数出处。
+#: 表里的四个键是否**全部**为核实过的规范取值。现仍 False：四键共用的总开关 —— `ascend`
+#: 已在真卡上核实（见模块头），`kunlunxin` / `ppu` / `cambricon` 三键仍未核实；四键全部
+#: 核实完才翻真，并在 changelog 注明四家取数出处。
 REGISTRY_KEYS_VERIFIED: bool = False
 
 #: 后端标识（= `pool.query_capability().backend_name`）→ 「接线层模块:类名」。
-#: 键均为**未核实**取值（见模块头）；值是字符串路径，真正用到哪家才加载哪家。
+#: 键的核实状态见模块头（`ascend` 已核实，其余三键未核实）；值是字符串路径，真正用到哪家才加载哪家。
 TIER_BACKEND_REGISTRY: Mapping[str, str] = MappingProxyType(
     {
         "ascend": "flagmemory.tiering.backends.npu_backend:NpuTierBackend",
@@ -57,7 +60,7 @@ def resolve_tier_backend(backend_id: str) -> TierBackend:
         known = "、".join(sorted(TIER_BACKEND_REGISTRY))
         raise TierUnavailable(
             f"后端标识 {backend_id!r} 不在装配层注册表里（已登记的键：{known}；"
-            "这四个键均为未核实取值，见 registry.py 模块头）。请显式传 tier_backend，"
+            "四键的核实状态见 registry.py 模块头）。请显式传 tier_backend，"
             "或按该设备后端实际的 backend_name 往表里补一行 —— 不静默退化成「无后端」"
             "（T-11 同口径）。"
         )
