@@ -5,9 +5,11 @@
 字面文本。存根一旦与实现漂移，CI 变红。
 
 装配层的对外面：入口函数 `create_tiered_pool`、句柄类 `TieredPool`、KV 候选块号
-台账 `KvCandidateLedger`、芯片分派表的查表口 `resolve_tier_backend`，以及按用途标签的
+台账 `KvCandidateLedger`、芯片分派表的查表口 `resolve_tier_backend`，按用途标签的
 预算仲裁面（`BudgetPolicy` / `BudgetZone` / `BudgetReport` / `AdmissionVerdict` /
-`BudgetArbitrationReport` / `BudgetArbiter` / `create_budget_arbiter`）。
+`BudgetArbitrationReport` / `BudgetArbiter` / `create_budget_arbiter`），以及碎片整理
+独立入口（`FragmentationPolicy` / `FragmentationReport` / `CompactionReport` /
+`FragmentationController` / `create_fragmentation_controller`）。
 """
 
 from __future__ import annotations
@@ -27,10 +29,15 @@ from flagmemory.assembly import (
     BudgetPolicy,
     BudgetReport,
     BudgetZone,
+    CompactionReport,
+    FragmentationController,
+    FragmentationPolicy,
+    FragmentationReport,
     KvCandidateLedger,
     TieredCloseReport,
     TieredPool,
     create_budget_arbiter,
+    create_fragmentation_controller,
     create_tiered_pool,
     resolve_tier_backend,
 )
@@ -43,7 +50,12 @@ STUB_PATH = (
 )
 
 #: 装配层对外的模块级函数
-MODULE_FUNCTIONS = ("create_tiered_pool", "resolve_tier_backend", "create_budget_arbiter")
+MODULE_FUNCTIONS = (
+    "create_tiered_pool",
+    "resolve_tier_backend",
+    "create_budget_arbiter",
+    "create_fragmentation_controller",
+)
 
 #: 台账类的方法（含属性访问的形状）
 LEDGER_OPERATIONS = (
@@ -67,6 +79,16 @@ BUDGET_RECORDS = (
     ("BudgetReport", BudgetReport),
     ("AdmissionVerdict", AdmissionVerdict),
     ("BudgetArbitrationReport", BudgetArbitrationReport),
+)
+
+#: 碎片整理控制器的方法
+CONTROLLER_OPERATIONS = ("__init__", "policy", "report", "should_compact", "compact")
+
+#: 碎片整理面的数据类
+FRAGMENTATION_RECORDS = (
+    ("FragmentationPolicy", FragmentationPolicy),
+    ("FragmentationReport", FragmentationReport),
+    ("CompactionReport", CompactionReport),
 )
 
 
@@ -145,6 +167,7 @@ def _impl_function(name: str):
         "create_tiered_pool": create_tiered_pool,
         "resolve_tier_backend": resolve_tier_backend,
         "create_budget_arbiter": create_budget_arbiter,
+        "create_fragmentation_controller": create_fragmentation_controller,
     }
     return module_functions[name]
 
@@ -194,7 +217,15 @@ class TestNormal:
 
     def test_句柄的只读属性与实现对得上(self):
         declared = _properties_of("TieredPool")
-        assert declared == {"pool", "manager", "registration", "manager_error", "candidates", "budget"}
+        assert declared == {
+            "pool",
+            "manager",
+            "registration",
+            "manager_error",
+            "candidates",
+            "budget",
+            "compactor",
+        }
         for name in declared:
             assert isinstance(getattr(TieredPool, name), property), f"{name} 在实现里不是只读属性"
 
@@ -237,7 +268,16 @@ class TestBoundary:
                 assert isinstance(getattr(BudgetArbiter, name), property)
                 continue
             assert hasattr(BudgetArbiter, name), f"存根里的 BudgetArbiter.{name} 不存在"
+        for name in _class_functions("FragmentationController"):
+            if name in _properties_of("FragmentationController"):
+                assert isinstance(getattr(FragmentationController, name), property)
+                continue
+            assert hasattr(
+                FragmentationController, name
+            ), f"存根里的 FragmentationController.{name} 不存在"
         for name, record in BUDGET_RECORDS:
+            assert hasattr(record, "__dataclass_fields__"), f"存根里的 {name} 在实现里不是数据类"
+        for name, record in FRAGMENTATION_RECORDS:
             assert hasattr(record, "__dataclass_fields__"), f"存根里的 {name} 在实现里不是数据类"
 
     def test_仅关键字参数如实标在存根里(self):
@@ -271,6 +311,7 @@ class TestBoundary:
             "transfer_stream",
             "tier_backend",
             "budget_policy",
+            "compact_policy",
             "reclaim_pressure",
         ):
             assert by_name[optional] == ("KEYWORD_ONLY", True), optional
@@ -299,6 +340,27 @@ class TestBoundary:
         assert _stub_class_fields("BudgetZone") == {"OBSERVE", "LIMIT", "RECLAIM"}
         assert {z.name for z in BudgetZone} == {"OBSERVE", "LIMIT", "RECLAIM"}
 
+    @pytest.mark.parametrize("operation", CONTROLLER_OPERATIONS)
+    def test_碎片整理控制器方法的形参形状与实现一致(self, operation: str):
+        stub_node = _class_functions("FragmentationController")[operation]
+        stub_shape, stub_has_return = _shape_from_stub(stub_node)
+        impl_attr = getattr(FragmentationController, operation)
+        if operation == "policy":
+            assert isinstance(
+                impl_attr, property
+            ), "FragmentationController.policy 在实现里不是只读属性"
+            return
+        impl_shape, impl_has_return = _shape_from_impl(impl_attr)
+        assert stub_shape == impl_shape, (
+            f"FragmentationController.{operation} 的形参与存根不一致：\n"
+            f"  存根 {stub_shape}\n  实现 {impl_shape}"
+        )
+        assert stub_has_return is impl_has_return is True
+
+    @pytest.mark.parametrize("name,record", FRAGMENTATION_RECORDS)
+    def test_碎片整理面数据类的字段与存根一致(self, name: str, record):
+        assert _stub_class_fields(name) == set(record.__dataclass_fields__), name
+
 
 class TestError:
     def test_存根是合法的python语法(self):
@@ -311,6 +373,6 @@ class TestError:
 
         for name, node in _stub_functions().items():
             _assert_body_empty(name, node)
-        for class_name in ("KvCandidateLedger", "TieredPool"):
+        for class_name in ("KvCandidateLedger", "TieredPool", "FragmentationController"):
             for name, node in _class_functions(class_name).items():
                 _assert_body_empty(f"{class_name}.{name}", node)
