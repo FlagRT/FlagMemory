@@ -35,6 +35,13 @@ from .budget import (
     create_budget_arbiter,
 )
 from .candidates import KvCandidateLedger
+from .fragmentation import (
+    CompactionReport,
+    FragmentationController,
+    FragmentationPolicy,
+    FragmentationReport,
+    create_fragmentation_controller,
+)
 from .registry import (
     REGISTRY_KEY_VERIFICATION,
     TIER_BACKEND_REGISTRY,
@@ -49,12 +56,17 @@ __all__ = [
     "BudgetPolicy",
     "BudgetReport",
     "BudgetZone",
+    "CompactionReport",
+    "FragmentationController",
+    "FragmentationPolicy",
+    "FragmentationReport",
     "KvCandidateLedger",
     "REGISTRY_KEY_VERIFICATION",
     "TIER_BACKEND_REGISTRY",
     "TieredCloseReport",
     "TieredPool",
     "create_budget_arbiter",
+    "create_fragmentation_controller",
     "create_tiered_pool",
     "resolve_tier_backend",
 ]

@@ -39,6 +39,12 @@
 （仲裁未启用，如实可查，不给空壳）。仲裁的让量限幅经换出桥的 `bind_evict_target`
 传给管理器（按 `target_bytes` 停，同时保留强制压力口径以越过水位门限）；平时回收
 不带限幅，口径不变。
+
+**碎片整理（独立入口）**：`create_tiered_pool(..., compact_policy=...)` 装配一个
+`FragmentationController`（`assembly/fragmentation.py`，句柄 `.compactor`）；不给策略时
+`.compactor is None`（整理未启用，如实可查，不给空壳）。整理以独立入口为主：调用方显式
+调 `.compactor.compact()`；压力时要不要顺带由调用方决定，不写死进预算仲裁
+（`budget.arbitrate()` 不调用整理）。整理本体复用池的 `compact()`。
 """
 
 from __future__ import annotations
@@ -70,6 +76,7 @@ from ..tiering.manager import (
 )
 from .budget import BudgetArbiter, BudgetPolicy
 from .candidates import KvCandidateLedger
+from .fragmentation import FragmentationController, FragmentationPolicy
 from .registry import resolve_tier_backend
 
 __all__ = ["TieredPool", "TieredCloseReport", "create_tiered_pool", "_OffloadBridge"]
@@ -150,6 +157,7 @@ class TieredPool:
         bridge: _OffloadBridge,
         candidates: KvCandidateLedger,
         budget: BudgetArbiter | None = None,
+        compactor: FragmentationController | None = None,
     ) -> None:
         self._pool = pool
         self._manager = manager
@@ -158,6 +166,7 @@ class TieredPool:
         self._bridge = bridge
         self._candidates = candidates
         self._budget = budget
+        self._compactor = compactor
         self._close_report: TieredCloseReport | None = None
 
     # —— 只读属性 ——
@@ -194,6 +203,11 @@ class TieredPool:
     def budget(self) -> BudgetArbiter | None:
         """预算仲裁器（按用途标签）；没给 `budget_policy` 时为 None（仲裁未启用，如实可查）。"""
         return self._budget
+
+    @property
+    def compactor(self) -> FragmentationController | None:
+        """碎片整理控制器（独立入口）；没给 `compact_policy` 时为 None（整理未启用，如实可查）。"""
+        return self._compactor
 
     # —— 收尾 ——
 
@@ -241,6 +255,7 @@ def create_tiered_pool(
     transfer_stream: Any | None = None,
     tier_backend: TierBackend | None = None,
     budget_policy: BudgetPolicy | None = None,
+    compact_policy: FragmentationPolicy | None = None,
     reclaim_pressure: PressureLevel = PressureLevel.HIGH,
     **pool_kwargs: Any,
 ) -> TieredPool:
@@ -269,6 +284,9 @@ def create_tiered_pool(
       表里的键是未核实取值）。
     - `budget_policy`：预算策略（按用途标签）。给了就在句柄上装配 `BudgetArbiter`
       （`.budget`）；不给 `.budget is None`（仲裁未启用，如实可查，不给空壳）。
+    - `compact_policy`：碎片整理策略。给了就在句柄上装配 `FragmentationController`
+      （`.compactor`，独立入口为主）；不给 `.compactor is None`（整理未启用，如实可查，
+      不给空壳）。整理不写死进预算仲裁。
     - `reclaim_pressure`：压力回收触发换出时的压力口径（默认 `HIGH`）。换出回调只收池
       实例、拿不到 `reclaim` 的压力等级，所以由装配入口显式给定这一次的口径（权宜，
       ADR-0054 §6.2）。
@@ -296,6 +314,10 @@ def create_tiered_pool(
         raise InvalidArgument(
             f"budget_policy 必须是 BudgetPolicy 或 None，收到 {budget_policy!r}"
         )
+    if compact_policy is not None and not isinstance(compact_policy, FragmentationPolicy):
+        raise InvalidArgument(
+            f"compact_policy 必须是 FragmentationPolicy 或 None，收到 {compact_policy!r}"
+        )
 
     candidates = KvCandidateLedger()
     bridge = _OffloadBridge(candidates, reclaim_pressure)
@@ -319,6 +341,11 @@ def create_tiered_pool(
     budget = (
         BudgetArbiter(pool, policy=budget_policy, bridge=bridge)
         if budget_policy is not None
+        else None
+    )
+    compactor = (
+        FragmentationController(pool, policy=compact_policy)
+        if compact_policy is not None
         else None
     )
 
@@ -352,6 +379,7 @@ def create_tiered_pool(
             bridge=bridge,
             candidates=candidates,
             budget=budget,
+            compactor=compactor,
         )
 
     bridge.attach(manager)
@@ -373,4 +401,5 @@ def create_tiered_pool(
         bridge=bridge,
         candidates=candidates,
         budget=budget,
+        compactor=compactor,
     )

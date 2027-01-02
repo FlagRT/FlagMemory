@@ -11,6 +11,10 @@
 # `tests/interfaces/test_assembly_stub_matches_impl.py` 逐个核对（形参名、形参种类、
 # 有无缺省值、有无返回标注），不一致就红 —— 这条进 CI。
 #
+# 碎片整理（独立入口）：`FragmentationPolicy` / `FragmentationController` /
+# `CompactionReport` 与 `create_fragmentation_controller`；不给 `compact_policy` 时句柄
+# `.compactor is None`（整理未启用，如实可查）。触发以独立入口为主，不写死进预算仲裁。
+#
 # 池的 15 条对外接口不在这里（见 pool.pyi）；分层存储管理器的 10 条不在这里
 # （见 tier.pyi）。装配层只经它们的对外口驱动两者，不改它们。
 #
@@ -34,8 +38,10 @@ from flagmemory.pool import (
 )
 from flagmemory.pool.base import BaseAllocator
 from flagmemory.pool.types import (
+    AuditView,
     DegradationNotice,
     DestroyReport,
+    FragmentationView,
     ReclaimResult,
     Watermark,
 )
@@ -169,6 +175,80 @@ class BudgetArbiter:
         """超支仲裁：算让位量 → 调池回收一次 → 再取数对账；未超支不调池、不报成功。"""
         ...
 
+class FragmentationPolicy:
+    """整理策略与配置面：目标档 / 是否允许交回底座 / 保留水线 / 池门槛 / 水位参考。"""
+
+    target_tiers: tuple[int, ...] | None
+    allow_return_to_base: bool
+    keep_reusable_bytes: int
+    min_pool_bytes: int
+    trigger_min_engine_ratio: float | None
+    def __init__(
+        self,
+        target_tiers: tuple[int, ...] | None = ...,
+        allow_return_to_base: bool = ...,
+        keep_reusable_bytes: int = ...,
+        min_pool_bytes: int = ...,
+        trigger_min_engine_ratio: float | None = ...,
+    ) -> None: ...
+
+class FragmentationReport:
+    """碎片视图的只读报告：池碎片视图原文 + 目标档可复用分布 + 会被整档交回的档位。"""
+
+    policy: FragmentationPolicy
+    view: FragmentationView
+    target_tiers: tuple[int, ...]
+    reusable_by_tier: dict[int, tuple[int, int]]
+    eligible_tiers: tuple[int, ...]
+    skipped_tiers: tuple[int, ...]
+    eligible_blocks: int
+    eligible_bytes: int
+    keep_reusable_bytes: int
+    limits: str
+
+class CompactionReport:
+    """一次碎片整理的回报：动作、逐档交回、前后碎片与审计视图、判据说明与限制。"""
+
+    policy: FragmentationPolicy
+    action: str
+    target_tiers: tuple[int, ...]
+    acted_tiers: tuple[int, ...]
+    skipped_tiers: tuple[int, ...]
+    before: FragmentationView
+    after: FragmentationView
+    audit_before: AuditView
+    audit_after: AuditView
+    per_tier: dict[int, tuple[int, int]]
+    returned_blocks: int
+    returned_bytes: int
+    kept_reusable_bytes: int
+    improved: bool
+    note: str
+    basis: str
+    limits: str
+    degradations: tuple[DegradationNotice, ...]
+
+class FragmentationController:
+    """碎片整理控制器：report() 只读 / should_compact() 只判不做 / compact() 执行。"""
+
+    def __init__(self, pool: BlockPool, *, policy: FragmentationPolicy) -> None: ...
+    @property
+    def policy(self) -> FragmentationPolicy: ...
+    def report(self) -> FragmentationReport:
+        """只读碎片报告：池 query_fragmentation 原文 + 目标档可复用分布（只算不做）。"""
+        ...
+    def should_compact(self) -> tuple[bool, str]:
+        """只判不做：是否值得整理 + 人话原因；未命中明说，不报成功。"""
+        ...
+    def compact(
+        self,
+        *,
+        tier_bytes: int | None = ...,
+        allow_return_to_base: bool | None = ...,
+    ) -> CompactionReport:
+        """按档调池 compact（交回可复用块）并汇总如实回报；无改善不报成功。"""
+        ...
+
 class TieredCloseReport:
     """close() 的产出：管理器的销毁报告（退一级时为 None）+ 池的销毁报告。"""
 
@@ -190,6 +270,8 @@ class TieredPool:
     def candidates(self) -> KvCandidateLedger: ...
     @property
     def budget(self) -> BudgetArbiter | None: ...
+    @property
+    def compactor(self) -> FragmentationController | None: ...
     def close(
         self, *, wait_for_drain: bool = ..., timeout_s: float | None = ...
     ) -> TieredCloseReport:
@@ -209,6 +291,7 @@ def create_tiered_pool(
     transfer_stream: Any | None = ...,
     tier_backend: TierBackend | None = ...,
     budget_policy: BudgetPolicy | None = ...,
+    compact_policy: FragmentationPolicy | None = ...,
     reclaim_pressure: PressureLevel = ...,
     **pool_kwargs: Any,
 ) -> TieredPool:
@@ -219,9 +302,16 @@ def create_tiered_pool(
     # tier_backend 不传且按 backend_name 查表失败（未登记 / 表项坏掉）⇒ 装配期直接抛
     # TierUnavailable，不退一级（调用方写错，属编程错误）。
     # budget_policy 不给 ⇒ 句柄 .budget 为 None（预算仲裁未启用，如实可查）。
+    # compact_policy 不给 ⇒ 句柄 .compactor 为 None（碎片整理未启用，如实可查）。
 
 def create_budget_arbiter(pool: BlockPool, *, policy: BudgetPolicy) -> BudgetArbiter:
     """建独立预算仲裁器（不依赖分层存储）；policy 必须是 BudgetPolicy（不给空壳）。"""
+    ...
+
+def create_fragmentation_controller(
+    pool: BlockPool, *, policy: FragmentationPolicy
+) -> FragmentationController:
+    """建独立碎片整理控制器（只建池也行）；policy 必须是 FragmentationPolicy（不给空壳）。"""
     ...
 
 def resolve_tier_backend(backend_id: str) -> TierBackend:
