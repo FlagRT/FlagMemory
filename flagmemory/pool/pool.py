@@ -37,6 +37,8 @@ from .streams import DEFAULT_STREAM_ID, StreamRegistry
 from .tiers import DEFAULT_TIER_COUNT, TierSpec, TierTable, resolve_tier_table
 from .types import (
     AuditView,
+    BlockRefView,
+    BlockReferenced,
     BlockState,
     BlockView,
     BudgetView,
@@ -61,6 +63,8 @@ from .types import (
     Purpose,
     PURPOSE_POLICY,
     RECLAIM_ORDER,
+    RefKind,
+    ReferenceView,
     ReclaimResult,
     Watermark,
     WorkloadType,
@@ -294,6 +298,12 @@ class BlockPool:
 
     def _reuse_block(self, block: Block, nbytes: int, owner: int, purpose: Purpose) -> BlockView:
         """复用一块（设计文档 3.2）：改绑流、清空跨流借用集、改写用途标签。"""
+        if block.refs:  # 防御：可复用块不应仍有共享持有引用
+            holders = len(block.refs)
+            self._quarantine(block, "账本不一致：可复用块仍被引用", f"共享持有引用 {holders} 条")
+            raise LedgerInconsistent(
+                f"块 {block.block_id} 处于可复用却仍有 {holders} 条共享持有引用，已转隔离。"
+            )
         if block.tier_bytes != self._tiers.tier_for(nbytes):  # pragma: no cover - 防御
             self._quarantine(block, "档位不匹配", f"空闲表给出 {block.tier_bytes}")
             raise LedgerInconsistent(f"块 {block.block_id} 档位与请求不匹配，已转隔离。")
@@ -301,6 +311,7 @@ class BlockPool:
         block.state = BlockState.ALLOCATING
         block.owner_stream = owner
         block.borrowers.clear()
+        block.holder_streams.clear()
         block.purpose = purpose
         block.nbytes = nbytes
         block.ticket = None
@@ -377,6 +388,9 @@ class BlockPool:
                 f"块 {block_id} 归属校验不通过（设备 {verdict.device_ok} / "
                 f"上下文 {verdict.context_ok} / 账本 {verdict.ledger_ok}），已转隔离。"
             )
+
+        if block.refs:
+            raise BlockReferenced(block_id, holders=len(block.refs))
 
         streams = {sid: self._streams.get(sid) for sid in block.related_streams}
         self._ledger.revoke(block)
@@ -839,6 +853,82 @@ class BlockPool:
             alloc_requests=self._ledger.alloc_requests,
             reuse_hits=self._ledger.reuse_hits,
             base_fetches=self._ledger.base_fetches,
+        )
+
+    # ------------------------------------------------------------------
+    # 接口 16：acquire_block_reference
+    # ------------------------------------------------------------------
+
+    def acquire_block_reference(
+        self, block_id: int, *, kind: RefKind = RefKind.HOLDER, stream_id: int | None = None
+    ) -> ReferenceView:
+        """在当前在用租约下登记一条共享持有引用，发引用凭据号。
+
+        块仍只有一张当前租约（`block_id`）；引用凭据走同一账本拦截、各自计数、各自交还。
+        引用未全部交还前 `free_block` 抛 `BlockReferenced`。`stream_id` 给出时须已登记，
+        并并入该块的回收屏障流集合（归还后的排空等待该流的事件）。
+        """
+        self._require_open()
+        if not isinstance(kind, RefKind):
+            raise InvalidArgument(f"引用种类必须取自 RefKind，收到 {kind!r}")
+        if kind is not RefKind.HOLDER:
+            raise InvalidArgument(f"当前只启用共享持有引用（RefKind.HOLDER），收到 {kind!r}")
+        block = self._ledger.require_live(block_id)
+        if not self.verify_block_ownership(block_id).ok:
+            raise OwnershipViolation("当前设备/上下文与租约不符，拒绝登记引用")
+        if stream_id is not None and not self._streams.has(stream_id):
+            raise InvalidArgument(f"流标识 {stream_id} 未登记，请先 register_stream。")
+        entry = self._ledger.acquire_reference(block, kind=kind, stream_id=stream_id)
+        return ReferenceView(
+            reference_id=entry.reference_id,
+            block_id=block.block_id,
+            storage_id=block.storage_id,
+            kind=entry.kind,
+            stream_id=entry.stream_id,
+        )
+
+    # ------------------------------------------------------------------
+    # 接口 17：release_block_reference
+    # ------------------------------------------------------------------
+
+    def release_block_reference(self, reference_id: int) -> BlockView:
+        """交还一条引用凭据并作废它。
+
+        归零不改变块状态（仍在用）：创建者仍须 `free_block` 走既有归还路径。
+        重复、失效或跨池的引用凭据一律 `OwnershipViolation` 且不改变任何块（`I-1`）。
+        """
+        self._require_alive()
+        block = self._ledger.release_reference(reference_id)
+        return block.view()
+
+    # ------------------------------------------------------------------
+    # 接口 18：access_referenced_block
+    # ------------------------------------------------------------------
+
+    def access_referenced_block(self, reference_id: int) -> Any:
+        """凭引用凭据取得块的可消费底座；凭据须是当前活引用且归属校验通过。"""
+        self._require_open()
+        block, _entry = self._ledger.get_reference(reference_id)
+        if not self.verify_block_ownership(block.block_id).ok:
+            raise OwnershipViolation("当前设备/上下文与租约不符，拒绝访问")
+        return block.base_ref
+
+    # ------------------------------------------------------------------
+    # 接口 19：query_references
+    # ------------------------------------------------------------------
+
+    def query_references(self) -> tuple[BlockRefView, ...]:
+        """引用计数审计：列出账本中各块的共享持有计数。只读，不触发回收。"""
+        self._require_alive()
+        return tuple(
+            BlockRefView(
+                block_id=block.block_id,
+                storage_id=block.storage_id,
+                purpose=block.purpose,
+                state=block.state,
+                holders=len(block.refs),
+            )
+            for block in self._ledger.iter_blocks()
         )
 
     # ------------------------------------------------------------------

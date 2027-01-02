@@ -22,6 +22,7 @@ from flagmemory.pool.base import BaseAllocator
 from flagmemory.pool.tiers import TierSpec, TierTable
 from flagmemory.pool.types import (
     AuditView,
+    BlockRefView,
     BlockView,
     BudgetView,
     CapabilityView,
@@ -35,6 +36,8 @@ from flagmemory.pool.types import (
     PressureLevel,
     Purpose,
     ReclaimResult,
+    RefKind,
+    ReferenceView,
     Watermark,
     WorkloadType,
 )
@@ -91,7 +94,8 @@ class BlockPool:
 
     # —— 4：归还 ——
     def free_block(self, block_id: int) -> BlockView:
-        """进待回收并取屏障凭据。归属不符 / 重复归还由池账本拦截（I-1）。"""
+        """进待回收并取屏障凭据。归还 / 过期租约、归属不符由池账本拦截（I-1）；
+        仍有未交还的共享持有引用时抛 BlockReferenced，不改变块状态与租约。"""
         ...
 
     # —— 5：登记流 ——
@@ -159,6 +163,28 @@ class BlockPool:
     # —— 15：审计视图 ——
     def query_audit(self) -> AuditView:
         """在世块数、待回收深度、隔离量与原因分布、复用命中率。"""
+        ...
+
+    # —— 16：取得共享引用 ——
+    def acquire_block_reference(
+        self, block_id: int, *, kind: RefKind = ..., stream_id: int | None = ...
+    ) -> ReferenceView:
+        """在当前在用租约下登记一条共享持有引用；stream_id 给出时并入回收屏障流集合。"""
+        ...
+
+    # —— 17：交还共享引用 ——
+    def release_block_reference(self, reference_id: int) -> BlockView:
+        """交还并作废一条引用凭据；归零不改变块状态，重复/失效/跨池凭据报 OwnershipViolation。"""
+        ...
+
+    # —— 18：按引用取底座 ——
+    def access_referenced_block(self, reference_id: int) -> Any:
+        """凭当前活引用取得可消费底座；失效凭据报 OwnershipViolation。"""
+        ...
+
+    # —— 19：引用计数审计 ——
+    def query_references(self) -> tuple[BlockRefView, ...]:
+        """账本中各块的共享持有计数总览；只读，不触发回收。"""
         ...
 
     # —— 辅助（不在那 15 条里）——

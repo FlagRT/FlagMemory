@@ -23,9 +23,12 @@ __all__ = [
     "WorkloadType",
     "PoolForm",
     "PressureLevel",
+    "RefKind",
     # 视图
     "DegradationNotice",
     "BlockView",
+    "ReferenceView",
+    "BlockRefView",
     "Watermark",
     "TierFree",
     "FragmentationView",
@@ -46,6 +49,7 @@ __all__ = [
     "OwnershipViolation",
     "LedgerInconsistent",
     "BlockQuarantined",
+    "BlockReferenced",
     "FormUnavailable",
     "NotWired",
     "LeakDetected",
@@ -178,6 +182,12 @@ class PressureLevel(Enum):
         return {"低": 0.25, "中": 0.5, "高": 1.0}[self.value]
 
 
+class RefKind(Enum):
+    """引用凭据的种类（设计文档 4.1 操作 16）。当前只启用共享持有一种。"""
+
+    HOLDER = "共享持有"
+
+
 # ======================================================================
 # 视图（对外返回的纯数据，可直接打进日志）
 # ======================================================================
@@ -208,6 +218,28 @@ class BlockView:
     owner_stream: int | None
     borrowers: frozenset[int]
     device_index: int
+
+
+@dataclass(frozen=True)
+class ReferenceView:
+    """一条共享持有引用凭据的快照；不含底座引用。"""
+
+    reference_id: int
+    block_id: int
+    storage_id: int
+    kind: RefKind
+    stream_id: int | None
+
+
+@dataclass(frozen=True)
+class BlockRefView:
+    """一块的引用计数总览（审计用）。"""
+
+    block_id: int
+    storage_id: int
+    purpose: Purpose
+    state: BlockState
+    holders: int
 
 
 @dataclass(frozen=True)
@@ -461,6 +493,22 @@ class LedgerInconsistent(PoolError):
 
 class BlockQuarantined(PoolError):
     """这块已在隔离区。隔离是终态：不复用、不释放、只上报。"""
+
+
+class BlockReferenced(PoolError):
+    """块仍有未交还的共享持有引用，不允许归还。
+
+    抛出不改变块状态、不撤销租约、不取屏障凭据、不转隔离；各持有者先交还引用，
+    再由创建者调用 `free_block`。池不自动清理引用（`I-5`）。
+    """
+
+    def __init__(self, block_id: int, *, holders: int) -> None:
+        self.block_id = block_id
+        self.holders = holders
+        super().__init__(
+            f"块 {block_id} 仍有 {holders} 条共享持有引用未交还，不能归还。"
+            f"请先由各持有者交还引用，再由创建者调用 free_block。"
+        )
 
 
 class FormUnavailable(PoolError):

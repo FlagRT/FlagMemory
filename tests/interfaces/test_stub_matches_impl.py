@@ -49,6 +49,14 @@ FIFTEEN_OPERATIONS = (
     "recover_custodied_pool",
 )
 
+#: 追加的共享引用操作（不属于那 15 条核心操作）：同样要求存根与实现形参一致。
+REFERENCE_OPERATIONS = (
+    "acquire_block_reference",
+    "release_block_reference",
+    "access_referenced_block",
+    "query_references",
+)
+
 
 def _stub_tree() -> ast.Module:
     return ast.parse(STUB_PATH.read_text(encoding="utf-8"), filename=str(STUB_PATH))
@@ -116,6 +124,16 @@ class TestNormal:
 
     @pytest.mark.parametrize("operation", FIFTEEN_OPERATIONS)
     def test_形参形状与实现一致(self, operation: str):
+        stub_shape, stub_has_return = _shape_from_stub(_stub_functions()[operation])
+        impl_shape, impl_has_return = _shape_from_impl(_impl_function(operation))
+        assert stub_shape == impl_shape, (
+            f"{operation} 的形参与存根不一致：\n  存根 {stub_shape}\n  实现 {impl_shape}"
+        )
+        assert stub_has_return is impl_has_return is True, f"{operation} 缺返回标注"
+
+    @pytest.mark.parametrize("operation", REFERENCE_OPERATIONS)
+    def test_共享引用操作在存根里且形参与实现一致(self, operation: str):
+        assert operation in _stub_functions(), f"存根里缺了共享引用操作 {operation}"
         stub_shape, stub_has_return = _shape_from_stub(_stub_functions()[operation])
         impl_shape, impl_has_return = _shape_from_impl(_impl_function(operation))
         assert stub_shape == impl_shape, (

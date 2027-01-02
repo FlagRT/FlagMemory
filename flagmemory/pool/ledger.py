@@ -21,9 +21,11 @@ from typing import Any, Iterator
 from .types import (
     BlockState,
     BlockView,
+    LedgerInconsistent,
     OwnershipViolation,
     Purpose,
     QuarantineRecord,
+    RefKind,
     TierFree,
 )
 
@@ -31,6 +33,15 @@ __all__ = ["Block", "Ledger"]
 
 # Process-local opaque lease identities, never reissued by another pool.
 _LEASE_IDS = count(1)
+
+
+@dataclass(frozen=True)
+class _RefEntry:
+    """一条共享持有引用的内部条目（不对外）。"""
+
+    reference_id: int
+    kind: RefKind
+    stream_id: int | None = None
 
 
 @dataclass
@@ -54,6 +65,10 @@ class Block:
     borrowers: set[int] = field(default_factory=set)
     #: 屏障凭据（仅待回收期间有值）
     ticket: Any = None
+    #: 共享持有引用凭据：reference_id → 条目；同一当前租约下各自计数、各自交还
+    refs: dict[int, _RefEntry] = field(default_factory=dict)
+    #: 共享持有凭据登记过的流（并入 related_streams；复用清空）
+    holder_streams: set[int] = field(default_factory=set)
 
     def view(self) -> BlockView:
         """只读元数据；底座访问必须重新核验当前租约。"""
@@ -71,8 +86,9 @@ class Block:
 
     @property
     def related_streams(self) -> tuple[int, ...]:
-        """屏障要等的全部流：所属流 + 跨流借用集（设计文档 2.4）。"""
+        """屏障要等的全部流：所属流 + 跨流借用集 + 共享持有凭据登记过的流（设计文档 2.4）。"""
         streams = set(self.borrowers)
+        streams.update(self.holder_streams)
         if self.owner_stream is not None:
             streams.add(self.owner_stream)
         return tuple(sorted(streams))
@@ -84,6 +100,8 @@ class Ledger:
     def __init__(self) -> None:
         self._blocks: dict[int, Block] = {}
         self._leases: dict[int, Block] = {}
+        #: 引用凭据 → (块, 条目)；与 _leases 同一拦截模式
+        self._references: dict[int, tuple[Block, _RefEntry]] = {}
         #: 档位 → 可复用块标识（先进先出，便于复现问题）
         self._free: dict[int, list[int]] = {}
         self._quarantine: list[QuarantineRecord] = []
@@ -98,6 +116,10 @@ class Ledger:
         """发一个新块标识。**不复用已归还的标识**（设计文档 2.1）。"""
         return next(_LEASE_IDS)
 
+    def next_reference_id(self) -> int:
+        """发一个引用凭据号：与租约号共用进程级发号器，永不复用。"""
+        return next(_LEASE_IDS)
+
     def add(self, block: Block) -> None:
         if block.storage_id in self._blocks:
             raise OwnershipViolation("底座身份已登记")
@@ -106,12 +128,60 @@ class Ledger:
 
     def renew(self, block: Block) -> None:
         """Issue a new lease while keeping the storage identity."""
+        if block.refs:
+            raise LedgerInconsistent(
+                f"块 {block.block_id} 仍有 {len(block.refs)} 条共享持有引用，不得续租。"
+            )
         self.revoke(block)
         block.block_id = self.next_block_id()
         self._leases[block.block_id] = block
 
     def revoke(self, block: Block) -> None:
         self._leases.pop(block.block_id, None)
+
+    # —— 共享持有引用 ——
+
+    def acquire_reference(
+        self, block: Block, *, kind: RefKind, stream_id: int | None
+    ) -> _RefEntry:
+        """在同一当前租约下登记一条引用，返回由账本发号的条目。"""
+        reference_id = self.next_reference_id()
+        entry = _RefEntry(reference_id=reference_id, kind=kind, stream_id=stream_id)
+        block.refs[reference_id] = entry
+        self._references[reference_id] = (block, entry)
+        if stream_id is not None:
+            block.holder_streams.add(stream_id)
+        return entry
+
+    def get_reference(self, reference_id: int) -> tuple[Block, _RefEntry]:
+        """只认本池当前活引用；跨池、重复交还与已失效凭据一律拒绝，不改变任何块。"""
+        found = self._references.get(reference_id)
+        if found is None:
+            raise OwnershipViolation(
+                f"引用凭据 {reference_id} 不是本池当前活引用（非本池、重复交还或已失效），未改变任何块。"
+            )
+        block, entry = found
+        live = self._leases.get(block.block_id)
+        if block.state is not BlockState.IN_USE or live is not block:
+            raise OwnershipViolation(
+                f"引用凭据 {reference_id} 所属租约已失效，只有在用租约下的引用可访问。"
+            )
+        return block, entry
+
+    def release_reference(self, reference_id: int) -> Block:
+        """交还并作废一条引用凭据；计数归零不改变块状态。"""
+        block, _entry = self.get_reference(reference_id)
+        self._references.pop(reference_id, None)
+        block.refs.pop(reference_id, None)
+        return block
+
+    def _invalidate_references(self, block: Block) -> int:
+        """作废一块的全部引用凭据（隔离时调用）。返回作废条数。"""
+        count = len(block.refs)
+        for reference_id in tuple(block.refs):
+            self._references.pop(reference_id, None)
+        block.refs.clear()
+        return count
 
     # —— 查询 ——
 
@@ -205,6 +275,10 @@ class Ledger:
 
     def retire(self, block: Block) -> None:
         """块已交回底座：从账本摘除并撤销租约，不保留退休编号历史。"""
+        if block.refs:
+            raise LedgerInconsistent(
+                f"块 {block.block_id} 仍有 {len(block.refs)} 条共享持有引用，不得交回底座。"
+            )
         self._blocks.pop(block.storage_id, None)
         self.drop_free(block)
         self.revoke(block)
@@ -213,6 +287,7 @@ class Ledger:
 
     def quarantine(self, block: Block, reason: str, detail: str = "") -> None:
         """转隔离：从空闲表摘掉，留在账本里（隔离量要可查），状态改隔离。"""
+        self._invalidate_references(block)
         self.drop_free(block)
         self.revoke(block)
         block.state = BlockState.QUARANTINED
