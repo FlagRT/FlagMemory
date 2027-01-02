@@ -183,9 +183,42 @@ D 变体（机器时间 ~20min），是否加由段2 的实际 KV 峰值现场�
 - **证据集**：runtime-team `dev/memory/evidence/flagmemory-pool/ascend-budget-arbiter-b735479/`
   （原始输出、run 历史、占用前后对照与 MANIFEST；索引见 `reports/INDEX.md`）。
 
+## 11. 碎片整理真卡验证登记（910C）
+
+910C 单 die 真卡上，装配层的碎片整理（独立入口 `FragmentationController`）套件已通过。取值与环境为取证实例；镜像版本事实以 runtime-team 现行锁定声明为准。
+
+| 套件 | 用例数 | 结果（910C 单 die 实例，2027-01-02） |
+|---|---|---|
+| `tests/assembly/test_fragmentation_ascend_realcard.py`（碎片整理） | 4 | 4 passed（连续两轮一致） |
+
+- **取数链路**：控制器只经池的对外口取数（`query_fragmentation` / `compact` / `query_audit` /
+  `tier_table`），整理本体复用池的 `compact()`（把可复用块交回底座）；装配句柄 `.compactor`
+  在不给 `compact_policy` 时为 `None`（整理未启用，如实可查）。
+- **一次整理的实测结果（实例）**：4 MiB 档请求在底座上限处 `CapacityExhausted`（该档无空闲块）
+  → `compact()` 交回基档 1 块可复用块（`returned_blocks=1 / returned_bytes=2097152`）→ 底座
+  在管字节与设备 `memory_allocated`（扣掉同轮实测的每张量记账开销 512 字节后）同步下降
+  2097152 字节 → 同一请求成功且 `access_block` 可取；紧接第二次 `compact()` 返回
+  `action="none"`、`improved is False`、note 含「无改善」（I-10）；`should_compact()` 只判不做。
+- **不误伤**：在用块 `block_view` 前后逐字段相等（不抛 `OwnershipViolation`）、`access_block`
+  可取、归属校验通过；待回收块前后计数不变（`pending_depth=1`、`pool_pending=4194304`）。池的
+  `free_block` 归还即撤销租约（`ledger.revoke`），`block_view` 只认在用租约 —— 待回收块整理
+  前后都不可查 `block_view`，整理没有把它交回或隔离；隔离 0。
+- **保留水线按整档粒度**：`keep_reusable_bytes` 按档整档保留（实例：整档留下 2 块可复用块、
+  交回更大的 1 块可复用档），`degradations` 带 `keep_line_per_tier_granularity` 一条说明粒度
+  与代价。
+- **跑法与现场条件**：一次性容器（`--network none`、驱动只读挂载、仓只读挂载）、显式指到
+  测试文件、`-m realcard -p no:cacheprovider`，目标 die 由 `FLAGMEMORY_REALCARD_DEVICE`
+  点名。910c-11 十六张 die 全被其他运行中容器显式映射时，非特权 `--device` 容器 aclInit
+  报 507899、`device_count()==0`；这种现场用 `--privileged` 一次性容器点名目标 die
+  （取证实例为 die 3），与他人空闲占位容器共存、不停任何他人容器，用完容器删净、目标 die
+  显存回落。
+- **证据集**：runtime-team `dev/memory/evidence/flagmemory-pool/ascend-fragmentation-529c29f/`
+  （原始输出、run 历史、占用前后对照与 MANIFEST；索引见 `reports/INDEX.md`）。
+
 <!-- changelog
 2027-01-01  正文通过数声明改为不写死数字（以各次证据集为准）；带日期的历史 changelog 条目原样保留。
 2026-11-14  首登定档：运行环境锁定 910C 推理腿镜像 quay.io/ascend/vllm-ascend:v0.20.2rc1-a3（digest 与 stack.lock.910c.v4 lock.infer 逐字一致）；910C 真卡 connector 冒烟六判据 SMOKE PASS + realcard import 1/1 + host 全量 909 passed 2 skipped 零回归；带卡容器三坑（aclInit 500000/507899/选卡映射）与 priority_range 不支持事实入档；章节重排（定档节前置为 §0，原 §0-§7 顺移 §1-§8，内文交叉引用同步）。
 2027-01-01  追加 §9：910C 真卡验证登记（管理器 E2E 3/3、装配层 E2E 2/2、backend_name 实读 ascend、跑法与占用核对；证据集见 runtime-team 证据目录）。
 2027-01-01  追加 §10：预算仲裁真卡验证登记（3 passed 连续两轮、取数链路与降级口径、让量限幅、跑法与现场条件、证据集指针）。
+2027-01-02  追加 §11：碎片整理真卡验证登记（4 passed 连续两轮、独立入口与池 compact 复用、失败→成功与底座字节下降、不误伤与待回收块口径、保留水线整档粒度、跑法与现场条件、证据集指针）。
 -->
